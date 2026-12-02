@@ -627,10 +627,15 @@ class AttendanceController
         $records = $s->fetchAll();
 
         $live = [];
+        $ps = db()->prepare('SELECT lat,lng,accuracy,capturedAt FROM `LocationPing` WHERE attendanceId=? ORDER BY capturedAt DESC LIMIT 25');
         foreach ($records as $r) {
-            $ps = db()->prepare('SELECT lat,lng,capturedAt FROM `LocationPing` WHERE attendanceId=? ORDER BY capturedAt DESC LIMIT 1');
+            // v11.59: the latest GOOD fix — a vague tower / Wi-Fi guess (accuracy worse than 150 m) put the pin kilometres away
             $ps->execute([$r['id']]);
-            $lastPing = $ps->fetch();
+            $recent = $ps->fetchAll();
+            $lastPing = null;
+            foreach ($recent as $q) if ($q['lat'] !== null && ($q['accuracy'] === null || (float) $q['accuracy'] <= 150)) { $lastPing = $q; break; }
+            if (!$lastPing && $recent) $lastPing = $recent[0];
+            if ($lastPing && $recent && $recent[0]['capturedAt'] > $lastPing['capturedAt']) $lastPing['capturedAt'] = $recent[0]['capturedAt'];   // "last seen" = the phone's latest report
             $live[] = [
                 'attendanceId' => $r['id'],
                 'user'         => ['id'=>$r['u_id'],'name'=>$r['u_name'],'department'=>$r['department'],'phone'=>$r['phone']],
@@ -660,7 +665,15 @@ class AttendanceController
 
         $ps = db()->prepare('SELECT * FROM `LocationPing` WHERE attendanceId=? ORDER BY capturedAt ASC');
         $ps->execute([$id]);
-        sendSuccess(['record'=>$record,'pings'=>$ps->fetchAll()], 'Location trail fetched');
+        $raw = $ps->fetchAll();
+        // v11.59: the trail drawn on Live tracking = the cleaned route (as on Location history): vague fixes,
+        // GPS jitter and impossible jumps removed, so it no longer zig-zags across the city
+        $pings = $raw;
+        try {
+            $path = LocationHistoryController::cleanPath(LocationHistoryController::withEnds($raw, $record));
+            if ($path) $pings = array_map(fn($p) => ['lat' => $p['lat'], 'lng' => $p['lng'], 'capturedAt' => $p['at'], 'until' => $p['until'], 'km' => $p['km']], $path);
+        } catch (Throwable $e) { /* fall back to the raw points */ }
+        sendSuccess(['record'=>$record,'pings'=>$pings,'rawCount'=>count($raw),'km'=>$pings && isset(end($pings)['km']) ? end($pings)['km'] : null], 'Location trail fetched');
     }
 
     // PATCH /api/attendance/:id/approve

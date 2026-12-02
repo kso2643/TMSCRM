@@ -192,8 +192,8 @@ class MeetingController
     // PATCH /api/meetings/alerts/:id/read
     public function markAlertRead(string $id): void
     {
-        authenticate();
-        db()->prepare('UPDATE `FollowUpAlert` SET isRead=1 WHERE id=?')->execute([$id]);
+        $auth = authenticate();
+        db()->prepare('UPDATE `FollowUpAlert` SET isRead=1 WHERE id=? AND userId=?')->execute([$id, $auth['id']]);   // only your own
         sendSuccess([], 'Alert marked as read');
     }
 

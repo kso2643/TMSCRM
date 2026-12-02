@@ -1043,7 +1043,7 @@
     var all = mk('button', 'a', toasts > 1 ? 'Dismiss all' : 'Dismiss');
     all.style.marginLeft = '10px';
     all.setAttribute('data-dismiss-all', '1');
-    all.addEventListener('click', function () { box.querySelectorAll('.t').forEach(function (t) { closeToast(t, 'close'); t.remove(); }); hidden = 0; markAllRead(); refreshSoundHint(); });
+    all.addEventListener('click', function () { box.querySelectorAll('.t').forEach(function (t) { closeToast(t, 'all'); t.remove(); }); hidden = 0; markAllRead(); refreshSoundHint(); });
     acts.appendChild(all);
     hintEl.appendChild(acts);
     box.insertBefore(hintEl, box.firstChild);
@@ -1055,9 +1055,22 @@
   function dismissedMap() { try { var m = JSON.parse(lsGet(DISMISS_KEY) || '{}') || {}, now = Date.now(), out = {}; Object.keys(m).forEach(function (k) { if (now - m[k] < 2 * 864e5) out[k] = m[k]; }); return out; } catch (e) { return {}; } }
   function rememberDismissed(id) { if (!id) return; var m = dismissedMap(); m[String(id)] = Date.now(); lsSet(DISMISS_KEY, JSON.stringify(m)); }
   function isDismissed(id) { return !!(id && dismissedMap()[String(id)]); }
+  // v11.59: a dismissed alert is also marked read on the server (red count goes down, every device and the phone app agree)
+  var readQ = [], readT = null;
+  function serverRead(id) {
+    if (!id || /^(punch-remind|local-)/.test(String(id))) return;
+    readQ.push(String(id)); clearTimeout(readT);
+    readT = setTimeout(function () {
+      var ids = readQ.splice(0);
+      fetch(API + '/api/alerts-feed/read', { method: 'POST', headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids }) })
+        .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.data && j.data.count != null) setUnread(j.data.count); }).catch(function () {});
+    }, 300);
+  }
+  var serverReadIds = {};
   function closeToast(t, how) {
     var ev = t.__ev || {};
     rememberDismissed(ev.id);
+    if (how !== 'all') serverRead(ev.id);
     try { if (how === 'open') { if (ev.onOpen) ev.onOpen(); } else if (ev.onClose) ev.onClose(); } catch (e) {}
   }
   function toast(ev) {
@@ -1194,6 +1207,7 @@
       if (!j || !j.data) return;
       lsSet(SINCE_KEY, j.data.now);
       if (j.data.readAt) readAt = j.data.readAt;
+      (j.data.readIds || []).forEach(function (x) { serverReadIds[x] = 1; });
       if (j.data.unread != null) setUnread(j.data.unread);
       var seen = seenList();
       var fresh = (j.data.events || []).filter(function (ev) { return seen.indexOf(ev.id) === -1; });
@@ -1202,7 +1216,7 @@
       if (firstRun) { lsSet(SEEN_KEY, JSON.stringify(seen.concat(fresh.map(function (ev) { return ev.id; })).slice(-300))); return; }
       // already read (Dismiss all / Alerts page on any device) → no pop-up
       if (readAt) fresh = fresh.filter(function (ev) { return !ev.at || String(ev.at) > readAt; });
-      fresh = fresh.filter(function (ev) { return !isDismissed(ev.id); });
+      fresh = fresh.filter(function (ev) { return !isDismissed(ev.id) && !serverReadIds[ev.id]; });   // dismissed here or on another device
       if (!fresh.length) return;
       lsSet(SEEN_KEY, JSON.stringify(seen.concat(fresh.map(function (ev) { return ev.id; })).slice(-300)));
       fresh = fresh.map(applyRule).filter(Boolean);   // types turned off are dropped, templates applied
@@ -1274,10 +1288,18 @@
       '.h{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;font-weight:700;font-size:13px;color:#1e3a8a;border-bottom:1px solid #e2e8f0}' +
       '.i{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid #f1f5f9}.i:last-child{border-bottom:0}.ic{flex:none;width:30px;height:30px;border-radius:8px;background:#eef2ff;display:flex;align-items:center;justify-content:center;font-weight:700;color:#1e3a8a}' +
       '.t{font-weight:600}.s{font-size:12px;color:#64748b}.u{color:#dc2626;font-weight:700}.b{display:flex;gap:6px;margin-top:6px}' +
-      'button{font:600 12px/1 inherit;font-family:inherit;border-radius:7px;padding:6px 10px;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#0f172a}button.p{background:#1e3a8a;border-color:#1e3a8a;color:#fff}';
+      'button{font:600 12px/1 inherit;font-family:inherit;border-radius:7px;padding:6px 10px;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#0f172a}button.p{background:#1e3a8a;border-color:#1e3a8a;color:#fff}button.xa{border:0;background:none;color:#64748b;padding:2px 4px;font-size:12px}button.xa:hover{color:#0f172a;text-decoration:underline}';
     var w = document.createElement('div'); w.className = 'w'; w.setAttribute('role', 'alert');
     var h = document.createElement('div'); h.className = 'h';
     h.appendChild(document.createTextNode('📣 From the CEO Desk' + (items.length > 1 ? ' (' + items.length + ')' : '')));
+    // v11.59: dismiss them all at once (each one is marked noted)
+    var xa = document.createElement('button'); xa.className = 'xa'; xa.setAttribute('data-md-dismiss-all', '1'); xa.title = 'Dismiss — mark ' + (items.length > 1 ? 'all as noted' : 'as noted');
+    xa.textContent = items.length > 1 ? '✕ Dismiss all' : '✕';
+    xa.onclick = function () {
+      if (mdHost) { mdHost.remove(); }
+      Promise.all(items.map(function (it) { return fetch(API + '/api/md-desk/' + encodeURIComponent(it.id) + '/ack', { method: 'POST', headers: { Authorization: 'Bearer ' + (token() || '') } }).catch(function () {}); })).then(mdPoll, mdPoll);
+    };
+    h.appendChild(xa);
     w.appendChild(h);
     items.slice(0, 3).forEach(function (it) {
       var row = document.createElement('div'); row.className = 'i';

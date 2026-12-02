@@ -58,40 +58,68 @@ class AlertFeedController
 
     // ── read state per person (kept on the server, so every device and the phone app agree) ──
     private static function readKey(string $uid): string { return 'ar:' . $uid; }
-    public static function readAt(string $uid): ?string
+    /** { at: everything up to this time is read, ids: single alerts read / dismissed after that } */
+    private static function readState(string $uid): array
     {
         try {
             new AppSettingsController();
             $s = db()->prepare('SELECT v FROM `AppSetting` WHERE k=?'); $s->execute([self::readKey($uid)]);
             $v = json_decode((string) $s->fetchColumn(), true);
-            return is_array($v) && !empty($v['at']) ? (string) $v['at'] : null;
-        } catch (Throwable $e) { return null; }
+            return ['at' => is_array($v) && !empty($v['at']) ? (string) $v['at'] : null, 'ids' => is_array($v) && is_array($v['ids'] ?? null) ? array_values($v['ids']) : []];
+        } catch (Throwable $e) { return ['at' => null, 'ids' => []]; }
     }
-    /** Alerts after the person's "read" time (at most the last 7 days). */
+    private static function saveState(string $uid, array $st): void
+    {
+        $now = now_sql();
+        db()->prepare('INSERT INTO `AppSetting` (k,v,updatedById,updatedAt) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedById=VALUES(updatedById), updatedAt=VALUES(updatedAt)')
+            ->execute([self::readKey($uid), json_encode(['at' => $st['at'], 'ids' => array_slice(array_values(array_unique($st['ids'])), -800)]), $uid, $now]);
+    }
+    public static function readAt(string $uid): ?string { return self::readState($uid)['at']; }
+    /** Alerts after the person's "read" time (at most the last 7 days), minus the ones read / dismissed one by one. */
     private function unreadCount(array $auth): int
     {
         $floor = (new DateTime('-7 days'))->format('Y-m-d H:i:s');
-        $ra = self::readAt($auth['id']);
+        $st = self::readState($auth['id']); $ra = $st['at']; $ids = array_flip($st['ids']);
         $since = $ra && $ra > $floor ? $ra : $floor;
-        return count(array_filter($this->collect($auth, $since, 100), fn($e) => ($e['at'] ?? '') > $since));
+        return count(array_filter($this->collect($auth, $since, 100), fn($e) => ($e['at'] ?? '') > $since && !isset($ids[(string) ($e['id'] ?? '')])));
     }
 
     // GET /api/alerts-feed/unread → { count, readAt }
     public function unread(): void
     {
         $auth = authenticate();
-        sendSuccess(['count' => $this->unreadCount($auth), 'readAt' => self::readAt($auth['id']), 'now' => now_sql()]);
+        $st = self::readState($auth['id']);
+        sendSuccess(['count' => $this->unreadCount($auth), 'readAt' => $st['at'], 'readIds' => $st['ids'], 'now' => now_sql()]);
     }
 
-    // POST /api/alerts-feed/read-all — "Dismiss all" / opening the Alerts page: everything so far is read
+    // POST /api/alerts-feed/read-all — "Dismiss all" / "Mark all as read" / opening the Alerts page: everything so far is read,
+    // the follow-up and appointment reminders too (they kept the sidebar count up after "Dismiss all")
     public function readAll(): void
     {
         $auth = authenticate();
-        new AppSettingsController();
         $now = now_sql();
-        db()->prepare('INSERT INTO `AppSetting` (k,v,updatedById,updatedAt) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedById=VALUES(updatedById), updatedAt=VALUES(updatedAt)')
-            ->execute([self::readKey($auth['id']), json_encode(['at' => $now]), $auth['id'], $now]);
-        sendSuccess(['readAt' => $now, 'count' => 0], 'All alerts marked as read');
+        self::saveState($auth['id'], ['at' => $now, 'ids' => []]);
+        $n = 0;
+        try { $u = db()->prepare('UPDATE `FollowUpAlert` SET isRead=1 WHERE userId=? AND isRead=0'); $u->execute([$auth['id']]); $n += $u->rowCount(); } catch (Throwable $e) {}
+        try { $u = db()->prepare('UPDATE `AppointmentAlert` SET isRead=1 WHERE userId=? AND isRead=0'); $u->execute([$auth['id']]); $n += $u->rowCount(); } catch (Throwable $e) {}
+        sendSuccess(['readAt' => $now, 'count' => 0, 'reminders' => $n], 'All alerts marked as read');
+    }
+
+    // POST /api/alerts-feed/read { ids: [...] } — one alert dismissed / marked read (kept on the server: every device agrees)
+    public function readSome(): void
+    {
+        $auth = authenticate();
+        $ids = array_values(array_filter(array_map(fn($x) => mb_substr(trim((string) $x), 0, 80), (array) (request_body()['ids'] ?? []))));
+        if (!$ids) sendError('Nothing to mark.', 400);
+        $st = self::readState($auth['id']);
+        $st['ids'] = array_merge($st['ids'], $ids);
+        self::saveState($auth['id'], $st);
+        // reminders behind these alerts (follow-up / appointment rows) are read too
+        foreach ($ids as $id) {
+            if (preg_match('/^fu-(?!today-)(.+)$/', $id, $m)) db()->prepare('UPDATE `FollowUpAlert` SET isRead=1 WHERE id=? AND userId=?')->execute([$m[1], $auth['id']]);
+            if (preg_match('/^ap-(.+)$/', $id, $m)) { try { db()->prepare('UPDATE `AppointmentAlert` SET isRead=1 WHERE id=? AND userId=?')->execute([$m[1], $auth['id']]); } catch (Throwable $e) {} }
+        }
+        sendSuccess(['count' => $this->unreadCount($auth)], 'Marked as read');
     }
 
     public function feed(): void
@@ -103,7 +131,8 @@ class AlertFeedController
         $floor = (new DateTime('-7 days'))->format('Y-m-d H:i:s');
         if ($since < $floor) $since = $floor;
         $now = now_sql();
-        $out = ['now' => $now, 'readAt' => self::readAt($auth['id']), 'events' => array_slice($this->collect($auth, $since, 20), 0, self::MAX_EVENTS)];
+        $rs = self::readState($auth['id']);
+        $out = ['now' => $now, 'readAt' => $rs['at'], 'readIds' => $rs['ids'], 'events' => array_slice($this->collect($auth, $since, 20), 0, self::MAX_EVENTS)];
         if (qp('count') === '1') $out['unread'] = $this->unreadCount($auth);
         sendSuccess($out);
     }
@@ -114,7 +143,8 @@ class AlertFeedController
         $auth = authenticate();
         $days = max(1, min(60, (int) qp('days', 30)));
         $since = (new DateTime("-{$days} days"))->format('Y-m-d H:i:s');
-        sendSuccess(['now' => now_sql(), 'days' => $days, 'readAt' => self::readAt($auth['id']), 'events' => $this->collect($auth, $since, 200)]);
+        $rs = self::readState($auth['id']);
+        sendSuccess(['now' => now_sql(), 'days' => $days, 'readAt' => $rs['at'], 'readIds' => $rs['ids'], 'events' => $this->collect($auth, $since, 200)]);
     }
 
     /** Every event since $since that concerns $auth, newest first. */

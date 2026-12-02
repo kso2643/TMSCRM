@@ -379,7 +379,18 @@
     applyDock();
     requestAnimationFrame(function () { requestAnimationFrame(function () { aside.style.transition = ''; }); });
     if (mq.addEventListener) mq.addEventListener('change', applyDock); else if (mq.addListener) mq.addListener(applyDock);
-    shadow.appendChild(css); shadow.appendChild(st); shadow.appendChild(wrap);
+    // the new look (v11.59): same navy sidebar + APJ / TMS logos as every other page
+    var ui = document.createElement('link');
+    ui.rel = 'stylesheet';
+    ui.href = '/crm-ui.css' + ((document.querySelector('script[src*="crm-global.js?v="]') || { src: '' }).src.replace(/^[^?]*/, '') || '');
+    var head = aside.firstElementChild;
+    if (head) {
+      var logos = e('div', { class: 'ui-logos', 'aria-label': 'APJ Technologies and Tulips Machining Solutions' });
+      logos.innerHTML = '<img src="/brand/apj-logo.png" alt="APJ Technologies"><span class="ui-sep"></span><img src="/brand/tms-logo.png" alt="TMS — Tulips Machining Solutions" style="height:24px">' +
+        '<span class="ui-cap">APJ Technologies<small>Tulips Machining</small></span>';
+      head.parentNode.insertBefore(logos, head.nextSibling);
+    }
+    shadow.appendChild(css); shadow.appendChild(ui); shadow.appendChild(st); shadow.appendChild(wrap);
     document.body.appendChild(host);
   }
 

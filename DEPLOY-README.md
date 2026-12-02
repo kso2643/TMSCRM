@@ -1,3 +1,22 @@
+# Update — 2 Dec (third): new look on every page, live tracking fixed, Dismiss on alerts fixed
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current). This upload also carries the "2 Dec (second)" changes below.
+
+1. **New look on every page.** Meetings & follow-ups and the 5 Payroll pages (Payroll, Dashboard, Advances, Recovery, Ledger) still had the old white menu. They now have the navy menu with both logos, like every other page.
+   - The Quotation page menu is changed too. The quotation designer itself keeps its TMS / APJ look.
+2. **Live tracking**
+   - **Your zoom stays.** The map refreshes every 15 seconds; each refresh used to jump back to the whole-city view. It now stays where you zoomed or dragged it. Picking a person still zooms to them.
+   - **The pin is the last good GPS fix.** A phone sometimes sends a rough guess from the mobile tower, up to several km off, which moved the pin to the wrong place. Rough fixes (worse than 150 m) are now skipped for the pin. "Last seen" still shows the phone's latest report.
+   - **Cleaner trail.** The day's trail drops rough fixes, small jitter and impossible jumps (faster than 150 km/h), so it no longer zig-zags. The trail panel shows the km and the number of GPS points logged.
+3. **Alerts & notifications — Dismiss now works**
+   - **✕ on a pop-up** marks that alert read on the server, so it does not come back after a refresh or on your phone.
+   - **Mark as read** on one alert (Alerts page) now stays read. Before, it was ignored once you had ever used "Mark all read".
+   - **Dismiss all / Mark all read** now also clears the follow-up and appointment reminders. The red count in the menu (e.g. 50) stayed before.
+   - **CEO Desk pop-up:** new **✕ Dismiss all** button notes every message at once.
+   - Nobody can mark someone else's reminder read.
+
+---
+
 # Update — 2 Dec (second): quotation number follows TMS / APJ, units (Ltr, Kg…), supplier discount + lead time, live tracking pins spread out, new logo-based look, organization chart
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current).

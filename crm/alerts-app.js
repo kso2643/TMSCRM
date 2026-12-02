@@ -48,8 +48,8 @@
 
   function token() { try { return localStorage.getItem('crm_token'); } catch (e) { return null; } }
   function role() { try { return (JSON.parse(localStorage.getItem('crm_user') || 'null') || {}).role || ''; } catch (e) { return ''; } }
-  function api(method, path) {
-    return fetch(API + '/api' + path, { method: method, headers: { Authorization: 'Bearer ' + (token() || ''), 'Content-Type': 'application/json' } })
+  function api(method, path, body) {
+    return fetch(API + '/api' + path, { method: method, headers: { Authorization: 'Bearer ' + (token() || ''), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (r.status === 401) { location.href = '/login/'; }
@@ -174,8 +174,10 @@
           var seen = seenList();
           return ((r.data && r.data.events) || []).map(function (e) {
             // unread = after the time you last read them (kept on the server: same on every device / the phone app)
-            var ra = r.data && r.data.readAt;
-            return { id: e.id, kind: 'feed', group: TYPE_GROUP[e.type] || 'tasks', isNew: ra ? String(e.at) > ra : seen.indexOf(e.id) === -1, at: e.at, title: e.title, body: e.body, link: e.link };
+            var ra = r.data && r.data.readAt, rid = (r.data && r.data.readIds) || [];
+            // v11.59: one marked read / dismissed (here, a pop-up, another device) stays read — before, any "read-all" time made it come back
+            var isNew = (ra ? String(e.at) > ra : true) && rid.indexOf(e.id) === -1 && seen.indexOf(e.id) === -1;
+            return { id: e.id, kind: 'feed', group: TYPE_GROUP[e.type] || 'tasks', isNew: isNew, at: e.at, title: e.title, body: e.body, link: e.link };
           });
         })
       ];
@@ -190,9 +192,23 @@
       it.isNew = false;
       if (it.kind === 'followup') api('PATCH', '/meetings/alerts/' + encodeURIComponent(it.rawId) + '/read').catch(function () {});
       else if (it.kind === 'appointment') api('PATCH', '/appointments/alerts/' + encodeURIComponent(it.rawId) + '/read').catch(function () {});
-      else if (it.kind === 'feed') markSeen([it.id]);
+      else if (it.kind === 'feed') {
+        markSeen([it.id]);
+        api('POST', '/alerts-feed/read', { ids: [it.id] }).then(function (j) { if (window.CRMUnread && j.data && j.data.count != null) window.CRMUnread.set(j.data.count); }).catch(function () {});
+      }
     }
-    function readAll(list) { list.filter(function (x) { return x.isNew; }).forEach(readOne); if (window.CRMUnread) window.CRMUnread.markAllRead(); render(); }
+    function readAll(list) {
+      var news = list.filter(function (x) { return x.isNew; });
+      if (group === 'all') {   // everything: one call (follow-up and appointment reminders included)
+        news.forEach(function (x) { x.isNew = false; if (x.kind === 'feed') markSeen([x.id]); });
+        if (window.CRMUnread) window.CRMUnread.markAllRead(); else api('POST', '/alerts-feed/read-all', {}).catch(function () {});
+      } else {
+        news.forEach(function (x) { x.isNew = false; });
+        var ids = news.map(function (x) { return x.kind === 'feed' ? x.id : x.kind === 'followup' ? 'fu-' + x.rawId : x.kind === 'appointment' ? 'ap-' + x.rawId : null; }).filter(Boolean);
+        if (ids.length) api('POST', '/alerts-feed/read', { ids: ids }).then(function (j) { if (window.CRMUnread && j.data && j.data.count != null) window.CRMUnread.set(j.data.count); }).catch(function () {});
+      }
+      render();
+    }
 
     function render() {
       head.innerHTML = '';

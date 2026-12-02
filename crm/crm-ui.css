@@ -10,7 +10,7 @@
    The editable theme (Admin → Notifications & branding → Theme) still wins when set:
    its style tag comes after this file.
    ════════════════════════════════════════════════════════════════════ */
-:root {
+:root, :host {
   --ui-navy: #173f60; --ui-navy-d: #0f2c45; --ui-navy-l: #24557f;
   --ui-blue: #2070c0; --ui-blue-d: #185a9c; --ui-blue-l: #e8f1fb;
   --ui-orange: #f08a24; --ui-orange-l: #fff3e6;

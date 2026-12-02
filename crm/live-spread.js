@@ -151,13 +151,35 @@
         hub.addTo(hubs);
       });
     }
+    // v11.59: the page re-fits the map on every 15-second refresh — that threw away your zoom / pan each time.
+    // Once you move or zoom the map yourself it stays where you put it; tapping a person (or the list) still
+    // zooms to them, and closing the trail goes back to everyone.
+    var userMoved = false, allowUntil = 0, el = map.getContainer();
+    function pageMayMove() { return !userMoved || Date.now() < allowUntil; }
+    map.on('dragstart', function () { userMoved = true; });
+    el.addEventListener('wheel', function () { userMoved = true; }, { passive: true });
+    el.addEventListener('dblclick', function () { userMoved = true; });
+    el.addEventListener('touchstart', function (e) { if (e.touches && e.touches.length > 1) userMoved = true; }, { passive: true });
+    el.addEventListener('click', function (e) { if (e.target.closest('.leaflet-control-zoom')) userMoved = true; }, true);
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t.closest && t.closest('.leaflet-control-zoom')) return;
+      if (!el.contains(t) || (t.closest && t.closest('.leaflet-marker-icon, .ls-list'))) { userMoved = false; allowUntil = Date.now() + 6000; }   // a person picked / trail closed
+    }, true);
+    window.__liveSpreadUser = function () { return { userMoved: userMoved }; };
     // the page fits the map to the real spots — leave room for the rings around them
-    var lastPad = 0, origFit = map.fitBounds;
+    var lastPad = 0, origFit = map.fitBounds, origSet = map.setView;
     map.fitBounds = function (b, o) {
+      if (!pageMayMove()) return map;   // you moved the map: keep your view
       fitted = 0;   // the page re-fitted (new people) — check the rings again
       o = Object.assign({}, o || {});
       if (lastPad) { var p = L.point(o.padding || [0, 0]); o.padding = [Math.max(p.x, lastPad), Math.max(p.y, lastPad)]; }
       return origFit.call(map, b, o);
+    };
+    map.setView = function (c, z, o) {
+      // the page's own "one person: centre on them at zoom 14" (2 arguments); Leaflet's zoom / pan pass options
+      if (arguments.length === 2 && Array.isArray(c) && z === 14 && !pageMayMove()) return map;
+      return origSet.apply(map, arguments);
     };
     map.on('layeradd', function (e) { if (e.layer instanceof L.Marker && !e.layer.__ls) track(e.layer); });
     map.on('zoomend', schedule);
