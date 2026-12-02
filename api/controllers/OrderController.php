@@ -1250,12 +1250,12 @@ class OrderController
         if ($status === 'NOT_ORDERED') {
             db()->prepare('UPDATE `CustomerOrder` SET procurementStatus=?,expectedDeliveryDate=NULL,updatedAt=? WHERE id=?')
                 ->execute([$status, now_sql(), $id]);
-            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=?,expectedDeliveryDate=NULL WHERE orderId=?')->execute([$status, $id]);
+            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=?,expectedDeliveryDate=NULL,orderedOn=NULL WHERE orderId=?')->execute([$status, $id]);
         } else {
             db()->prepare('UPDATE `CustomerOrder` SET procurementStatus=?,updatedAt=? WHERE id=?')
                 ->execute([$status, now_sql(), $id]);
             // the whole order was placed with the supplier → every line is ordered too
-            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=? WHERE orderId=?')->execute([$status, $id]);
+            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=?, orderedOn=COALESCE(orderedOn, ?) WHERE orderId=?')->execute([$status, date('Y-m-d'), $id]);   // every product: ordered today unless it has its own date
         }
 
         log_activity($auth['id'], 'ORDER_PROCUREMENT_UPDATED', 'CustomerOrder', $id, ['status' => $status]);
