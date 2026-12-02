@@ -159,6 +159,7 @@
       '.md-lines{display:flex;flex-direction:column;gap:.4rem;margin-bottom:.4rem}.md-line{border:1px solid #e2e8f0;border-radius:.55rem;padding:.4rem;background:#f8fafc}.dark .md-line{background:#0f172a;border-color:#334155}',
       '.md-l1{display:flex;gap:.35rem;align-items:center}.md-l1>input{flex:1}.md-ln{font-size:.72rem;color:#64748b;font-weight:700;width:1.1rem;text-align:center}',
       '.md-l2{display:grid;grid-template-columns:repeat(4,1fr);gap:.35rem;margin-top:.35rem}.md-l2 label{font-size:.68rem;color:#64748b;font-weight:600;display:flex;flex-direction:column;gap:.1rem}',
+      '.md-f .md-line select,.md-gp select{padding:.32rem .45rem;font-size:.82rem;width:100%}.md-need{border-color:#dc2626!important;box-shadow:0 0 0 2px #fecaca}',
       '.md-f .md-line input{padding:.32rem .45rem;font-size:.82rem}.md-net{font-size:.85rem;font-weight:700;color:#0f172a;padding:.32rem 0}.dark .md-net{color:#e2e8f0}',
       '.md-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,12px);opacity:0;z-index:2147483600;background:#0f766e;color:#fff;padding:.65rem 1rem;border-radius:.6rem;font-size:.85rem;transition:opacity .25s,transform .25s;max-width:90vw}',
       '.md-toast.in{opacity:1;transform:translate(-50%,0)}.md-toast.err{background:#b91c1c}',
@@ -335,9 +336,41 @@
   }
 
   /* Item lines: item code (suggests from products), product, qty, price, discount → net. */
+  // Brand dropdown (v11.58): every brand we know — products, stock, vendors — and "+ Other brand…" to type a new one
+  var brandList = null, brandWait = null;
+  function loadBrands() {
+    if (brandList) return Promise.resolve(brandList);
+    if (!brandWait) brandWait = api('GET', '/md-desk/brands').then(function (j) { brandList = j.data.brands || []; return brandList; }).catch(function () { brandWait = null; return brandList || []; });
+    return brandWait;
+  }
+  function brandSelect(r, onChange, attrs) {
+    var sel = el('select', Object.assign({ 'data-k': 'brand' }, attrs || {}));
+    function fill() {
+      clear(sel);
+      sel.appendChild(el('option', { value: '', text: '— Brand —' }));
+      var list = (brandList || []).slice();
+      if (r.brand && !list.some(function (b) { return b.toLowerCase() === String(r.brand).toLowerCase(); })) list.unshift(r.brand);
+      list.forEach(function (b) { sel.appendChild(el('option', { value: b, text: b })); });
+      sel.appendChild(el('option', { value: '__new', text: '+ Other brand…' }));
+      var m = list.filter(function (b) { return b.toLowerCase() === String(r.brand || '').toLowerCase(); })[0];
+      sel.value = m || '';
+      sel.classList.toggle('md-need', !sel.value && !!sel.getAttribute('data-required'));
+    }
+    sel.addEventListener('change', function () {
+      if (sel.value === '__new') {
+        var n = (prompt('Brand name:') || '').trim();
+        if (n) { if (brandList && brandList.indexOf(n) === -1) brandList.push(n); r.brand = n; } fill();
+      } else r.brand = sel.value;
+      sel.classList.toggle('md-need', !sel.value && !!sel.getAttribute('data-required'));
+      if (onChange) onChange();
+    });
+    fill();
+    if (!brandList) loadBrands().then(fill);
+    return sel;
+  }
   function linesEditor(ctx) {
     var wrap = el('div', { class: 'md-f w' });
-    function blank() { return { itemCode: '', productName: '', quantity: '', price: '', discount: '', supplier: '' }; }
+    function blank() { return { itemCode: '', productName: '', brand: '', quantity: '', price: '', discount: '', supplier: '' }; }
     if (!ctx.lines || !ctx.lines.length) ctx.lines = [blank()];
     function net(l) { var p = parseFloat(l.price), d = parseFloat(l.discount) || 0; return isNaN(p) ? null : Math.round(p * (1 - d / 100) * 100) / 100; }
     function draw() {
@@ -362,6 +395,7 @@
               list.forEach(function (p) {
                 sg.appendChild(el('button', { type: 'button', onmousedown: function (e) {
                   e.preventDefault(); l.itemCode = p.itemCode; l.productName = p.specification || p.productName || '';
+                  if (p.brand) l.brand = p.brand;
                   if ((l.price === '' || l.price == null) && p.price) l.price = p.price;
                   draw();
                 } }, [el('b', { text: p.itemCode }), ' ', el('small', { text: [p.specification || p.productName, p.brand].filter(Boolean).join(' · ') })]));
@@ -373,7 +407,9 @@
         tb.appendChild(el('div', { class: 'md-line', 'data-row': String(i) }, [
           el('div', { class: 'md-l1' }, [el('span', { class: 'md-ln', text: String(i + 1) }), el('div', { class: 'md-qs', style: 'flex:0 0 38%' }, [code, sg]), prod,
             el('button', { type: 'button', class: 'md-btn sm red', title: 'Remove item', text: '✕', onclick: function () { ctx.lines.splice(i, 1); if (!ctx.lines.length) ctx.lines.push(blank()); draw(); if (ctx.onTotal) ctx.onTotal(); } })]),
-          ctx.getPrice ? el('div', { class: 'md-l2', style: 'grid-template-columns:1fr' }, [el('label', {}, ['Supplier (optional)', f('supplier', 'Supplier / vendor to ask')])]) : null,
+          el('div', { class: 'md-l2', style: 'grid-template-columns:' + (ctx.getPrice ? '1fr 1fr' : '1fr') }, [
+            el('label', {}, [ctx.getPrice ? 'Brand' : 'Brand *', brandSelect(l, null, Object.assign({ 'data-line': String(i), 'aria-label': 'Brand of item ' + (i + 1) }, ctx.getPrice ? {} : { 'data-required': '1' }))]),
+            ctx.getPrice ? el('label', {}, ['Supplier (optional)', f('supplier', 'Supplier / vendor to ask')]) : null]),
           el('div', { class: 'md-l2' }, [
             el('label', {}, ['Qty', f('quantity', 'Qty', { type: 'number', min: '0', step: 'any', inputmode: 'decimal' })]),
             el('label', {}, ['Price ₹', f('price', '0.00', { type: 'number', min: '0', step: '0.01', inputmode: 'decimal' })]),
@@ -415,7 +451,7 @@
     var qid = null;
     function copyQuote(q) {
       api('GET', '/md-desk/quotations/' + encodeURIComponent(q.id)).then(function (j) {
-        ctx.lines = j.data.items.map(function (x) { return { itemCode: x.itemCode || '', productName: x.productName || '', quantity: x.quantity || '', price: x.price || '', discount: x.discount || '' }; });
+        ctx.lines = j.data.items.map(function (x) { return { itemCode: x.itemCode || '', productName: x.productName || '', brand: x.brand || '', quantity: x.quantity || '', price: x.price || '', discount: x.discount || '' }; });
         if (!ctx.lines.length) ctx.lines = null;
         qid = q.id;
         if (inp.quotationNo) inp.quotationNo.value = q.quotationNumber || '';
@@ -458,7 +494,7 @@
             var pr = x.status === 'APPROVED' ? x.approvedPrice : (x.proposal ? x.proposal.price : null);
             var di = x.status === 'APPROVED' ? x.approvedDiscount : (x.proposal ? x.proposal.discount : x.discount);
             return { itemCode: x.itemCode || '', productName: x.productName || '', quantity: x.quantity != null ? x.quantity : '',
-                     price: pr != null ? pr : '', discount: di != null ? di : '', supplier: x.supplierName || '' };
+                     price: pr != null ? pr : '', discount: di != null ? di : '', supplier: x.supplierName || '', brand: x.brand || '' };
           });
           if (!ctx.lines.length) ctx.lines = null;
           ctx.redraw();
@@ -527,6 +563,10 @@
         if (ctx.batchId) body.batchId = ctx.batchId;
         body.customerName = ctx.customerName || ''; body.customerId = ctx.customerId || '';
         body.items = (ctx.lines || []).filter(function (l) { return String(l.itemCode).trim() || String(l.productName).trim() || String(l.price == null ? '' : l.price).trim(); });
+        if (t === 'QUOTATION') {
+          var nb = body.items.map(function (l, k) { return l.brand ? null : k + 1; }).filter(Boolean);
+          if (nb.length) { toast('Choose the brand for item ' + nb.join(', ') + '.', 'err'); var bs = formBox.querySelectorAll('select[data-k=brand]'); if (bs[nb[0] - 1]) { bs[nb[0] - 1].classList.add('md-need'); bs[nb[0] - 1].focus(); } return; }
+        }
         if (qid) body.quotationId = qid;
       }
       send.disabled = true;
@@ -672,9 +712,10 @@
         var gp = i.type === 'PRICE', itemsBox = el('div', { style: 'overflow-x:auto' });
         var drawItems = function () {
           clear(itemsBox).appendChild(el('table', { class: 'md-qtable', id: 'md-items' }, [
-            el('thead', {}, [el('tr', {}, ['#', 'Item code', 'Product', gp ? 'Supplier' : null, 'Qty', 'Price', 'Disc %', 'Net', gp ? 'Lead time' : null].filter(function (h) { return h !== null; }).map(function (h) { return el('th', { class: /Qty|Price|Disc|Net/.test(h) ? 'md-n' : '', text: h }); }))]),
+            el('thead', {}, [el('tr', {}, ['#', 'Item code', 'Product', 'Brand', gp ? 'Supplier' : null, 'Qty', 'Price', 'Disc %', 'Net', gp ? 'Lead time' : null].filter(function (h) { return h !== null; }).map(function (h) { return el('th', { class: /Qty|Price|Disc|Net/.test(h) ? 'md-n' : '', text: h }); }))]),
             el('tbody', {}, i.items.map(function (l, k) {
               return el('tr', {}, [el('td', { text: String(k + 1) }), el('td', {}, [el('b', { text: l.itemCode || '—' })]), el('td', { text: l.productName || '' }),
+                el('td', { 'data-brand': l.brand || '', text: l.brand || '—' }),
                 gp ? el('td', { text: l.supplier || '—' }) : null,
                 el('td', { class: 'md-n', text: l.quantity != null ? String(l.quantity) : '—' }), el('td', { class: 'md-n', text: l.price != null ? money(l.price) : (gp ? '⏳ pending' : '—') }),
                 el('td', { class: 'md-n', text: l.discount != null ? Number(l.discount) + ' %' : '—' }), el('td', { class: 'md-n' }, [el('b', { text: money(l.net) })]),
@@ -693,9 +734,10 @@
             clear(itemsBox);
             function inp(r, k, attrs) { var x = el('input', Object.assign({ value: r[k] == null ? '' : String(r[k]), 'data-qe': k }, attrs || {})); x.oninput = function () { r[k] = x.value; }; return x; }
             itemsBox.appendChild(el('table', { class: 'md-gp', id: 'md-qe' }, [
-              el('thead', {}, [el('tr', {}, ['Item code', 'Product', 'Qty', 'Price ₹', 'Disc %', ''].map(function (h) { return el('th', { text: h }); }))]),
+              el('thead', {}, [el('tr', {}, ['Item code', 'Product', 'Brand', 'Qty', 'Price ₹', 'Disc %', ''].map(function (h) { return el('th', { text: h }); }))]),
               el('tbody', {}, rows.map(function (r, k) {
                 return el('tr', {}, [el('td', { style: 'width:130px' }, [inp(r, 'itemCode')]), el('td', {}, [inp(r, 'productName')]),
+                  el('td', { style: 'width:140px' }, [brandSelect(r, null, { 'data-qe': 'brand' })]),
                   el('td', { style: 'width:70px' }, [inp(r, 'quantity', { type: 'number', min: '0', step: 'any' })]), el('td', { style: 'width:100px' }, [inp(r, 'price', { type: 'number', min: '0', step: '0.01' })]),
                   el('td', { style: 'width:70px' }, [inp(r, 'discount', { type: 'number', min: '0', max: '100', step: '0.01' })]),
                   el('td', {}, [el('button', { type: 'button', class: 'md-btn sm red', text: '✕', onclick: function () { rows.splice(k, 1); draw2(); } })])]);
@@ -707,7 +749,7 @@
               api('PATCH', '/md-desk/' + encodeURIComponent(i.id) + '/items', { items: rows }).then(function (k) { toast('Items saved'); draw(k); }).catch(function (e) { toast(e.message, 'err'); save.disabled = false; });
             };
             itemsBox.appendChild(el('div', { class: 'md-acts', style: 'justify-content:flex-start' }, [
-              el('button', { type: 'button', class: 'md-btn sm', text: '+ Add line', onclick: function () { rows.push({ itemCode: '', productName: '', quantity: '', price: '', discount: '' }); draw2(); } }),
+              el('button', { type: 'button', class: 'md-btn sm', text: '+ Add line', onclick: function () { rows.push({ itemCode: '', productName: '', brand: '', quantity: '', price: '', discount: '' }); draw2(); } }),
               save, el('button', { type: 'button', class: 'md-btn sm', text: 'Cancel', onclick: drawItems })]));
           }
           draw2();
@@ -856,6 +898,10 @@
     var canPrice = (state.role === 'SUPER_ADMIN' || state.role === 'ADMIN') && window.SupplierPanel;
     if (canPrice) viewList.push(['prices', '💰 Price requests']);
     if (!tasksHidden && window.Tasks) viewList.push(['tasks', '✅ Tasks']);
+    var canFunds = window.FundPlan && window.FundPlan.roles.indexOf(state.role) !== -1;
+    if (canFunds) viewList.push(['funds', '💰 Fund planning']);
+    var fundView = el('div', { id: 'md-funds', style: 'display:none' });
+    var fundsMounted = false;
     var priceView = el('div', { id: 'md-prices', style: 'display:none' });
     var pricesMounted = false;
     // Desk (messages, tasks…) | Quotations (follow-up status, price negotiation) | Tasks (the old Tasks page)
@@ -866,12 +912,15 @@
       Array.prototype.forEach.call(views.children, function (b) { b.classList.toggle('on', b.getAttribute('data-view') === v); });
       deskView.style.display = v === 'desk' ? '' : 'none'; quoteView.style.display = v === 'quotes' ? '' : 'none'; taskView.style.display = v === 'tasks' ? '' : 'none';
       priceView.style.display = v === 'prices' ? '' : 'none';
+      fundView.style.display = v === 'funds' ? '' : 'none';
+      if (v === 'funds' && !fundsMounted) { fundsMounted = true; window.FundPlan.mount(fundView); }
       if (v === 'quotes') quotesView(quoteView);
       if (v === 'prices' && !pricesMounted) { pricesMounted = true; pricesView(priceView); }
       if (v === 'tasks' && !tasksMounted) { tasksMounted = true; window.Tasks.mountPage(taskView); }
-      try { history.replaceState(null, '', v === 'quotes' ? '#quotes' : v === 'tasks' ? '#tasks' : v === 'prices' ? '#prices' : location.pathname); } catch (e) {}
+      try { if (!(v === 'funds' && /^#funds/.test(location.hash))) history.replaceState(null, '', v === 'quotes' ? '#quotes' : v === 'tasks' ? '#tasks' : v === 'prices' ? '#prices' : v === 'funds' ? '#funds' : location.pathname); } catch (e) {}
     }
-    root.appendChild(views); root.appendChild(deskView); root.appendChild(quoteView); root.appendChild(priceView); root.appendChild(taskView);
+    root.appendChild(views); root.appendChild(deskView); root.appendChild(quoteView); root.appendChild(priceView); root.appendChild(taskView); root.appendChild(fundView);
+    if (canFunds && /^#funds/.test(location.hash)) setTimeout(function () { showView('funds'); }, 0);
     if (canPrice && /^#prices/.test(location.hash)) setTimeout(function () { showView('prices'); }, 0);
     content.appendChild(root);
     if (location.hash === '#quotes') setTimeout(function () { showView('quotes'); }, 0);
@@ -883,7 +932,7 @@
     var origRender = renderList;
     renderList = function () { stSel.value = state.status; origRender(); };
     api('GET', '/md-desk/recipients').then(function (j) { state.users = j.data.users || []; state.allUsers = j.data.allUsers || state.users; state.canGroups = !!j.data.canSendToGroups; renderForm(); }).catch(function () { renderForm(); });
-    load().then(function () { var h = location.hash.slice(1); if (h && h !== 'quotes' && !/^tasks/.test(h) && !/^prices/.test(h)) open(decodeURIComponent(h)); });
+    load().then(function () { var h = location.hash.slice(1); if (h && h !== 'quotes' && !/^tasks/.test(h) && !/^prices/.test(h) && !/^funds/.test(h)) open(decodeURIComponent(h)); });
     timer = setInterval(function () { if (document.visibilityState === 'visible' && !document.querySelector('.md-modal')) load(); }, 30000);
   }
 

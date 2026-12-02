@@ -222,11 +222,19 @@
       function line(l, v) { info.appendChild(el('div', { class: 'qm-row' }, [el('label', { text: l }), el('div', { text: v || '—' })])); }
       line('To', c.to.join(', ')); line('CC', c.cc.join(', ')); line('Subject', c.subject);
       info.appendChild(el('pre', { id: 'qm-final-body', style: 'white-space:pre-wrap;font:13.5px system-ui;background:rgba(148,163,184,.1);border-radius:8px;padding:10px;margin:8px 0;max-height:260px;overflow:auto', text: c.body }));
-      info.appendChild(el('div', { style: 'font-size:13px' }, ['📎 ', c.files.length ? c.files.map(function (f) { return f.name; }).join(', ') : 'No attachments']));
       var phone = isPhoneApp();
+      // every attachment by name — on a computer each one can be downloaded on its own (a browser may block several at once)
+      var attLine = el('div', { style: 'font-size:13px;display:flex;flex-wrap:wrap;gap:6px;align-items:center', id: 'qm-att-list' }, ['📎 ' + (c.files.length ? c.files.length + ' attachment' + (c.files.length > 1 ? 's' : '') + ':' : 'No attachments')]);
+      c.files.forEach(function (f, n) {
+        attLine.appendChild(phone ? el('span', { style: 'background:#eef2ff;border-radius:6px;padding:2px 8px', text: f.name + ' · ' + kb(f.size || 0) })
+          : el('a', { href: '#', 'data-qm-file': String(n), style: 'background:#eef2ff;border-radius:6px;padding:2px 8px;text-decoration:none', title: 'Download this file', text: '⤓ ' + f.name + ' · ' + kb(f.size || 0),
+              onclick: function (e) { e.preventDefault(); downloadFile(M, n, f.name).catch(function (x) { toast(x.message, true); }); } }));
+      });
+      info.appendChild(attLine);
       info.appendChild(el('p', { class: 'sub', style: 'margin:8px 0 0', text: phone
-        ? 'Opens Gmail / Outlook (choose one) with To, CC, subject, text and the attachments filled in — check it and press Send there.'
-        : 'Opens the mail with To, CC, subject and text filled in. A link cannot carry files, so the attachments are downloaded — drag them into the mail, then press Send.' }));
+        ? 'Opens Gmail / Outlook (choose one) with To, CC, subject, text and the attachments filled in — check the attachments are there and press Send.'
+        : 'Best: "Outlook app — with attachments" downloads the mail as one file; open it and Outlook shows the mail with every attachment ready — press Send. ' +
+          'Gmail / Outlook in the browser cannot take files from a link: the attachments are downloaded, drag them into the mail before pressing Send.' }));
       function opened() {
         var mark = btns.querySelector('[data-qm-mark-sent]');
         if (mark) { mark.classList.add('ok'); mark.style.outline = '3px solid #86efac'; }
@@ -245,13 +253,22 @@
       } else {
         var dl = function () { c.files.reduce(function (p, f, n) { return p.then(function () { return downloadFile(M, n, f.name); }); }, Promise.resolve()).catch(function (x) { toast(x.message, true); }); };
         var go = function (url) { return function () { window.open(url, '_blank'); dl(); opened(); }; };
+        if (c.files.length) btns.appendChild(el('button', { type: 'button', class: 'qm-btn ok', 'data-qm-eml': '1', text: '📎 Outlook app — with attachments',
+          title: 'Downloads the whole mail with the attachments (.eml). Open it: Outlook / Windows Mail shows it ready to send.',
+          onclick: function (e) {
+            var b = e.target; b.disabled = true;
+            fetch(API + '/api/quote-mail/' + M.id + '/eml', { headers: { Authorization: 'Bearer ' + token() } })
+              .then(function (r) { if (!r.ok) return r.json().then(function (j) { throw new Error(j.message || 'Could not make the mail file'); }); return r.blob(); })
+              .then(function (bl) { var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = String(M.quotationNumber || 'quotation').replace(/[^A-Za-z0-9._-]+/g, '-') + '-mail.eml'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000); toast('Mail file downloaded — open it, Outlook shows the mail with the attachments. Press Send.'); opened(); })
+              .catch(function (x) { toast(x.message, true); }).then(function () { b.disabled = false; });
+          } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn pri', 'data-qm-gmail': '1', text: 'Open in Gmail',
           onclick: go('https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject) + '&body=' + enc(c.body)) }));
         // Outlook: the installed app takes mailto links; the two web Outlooks need different addresses
         // (outlook.office.com only works for work / Microsoft 365 accounts — personal accounts got "HTTP ERROR 500").
         var q = 'to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&subject=' + enc(c.subject) + '&body=' + enc(c.body);
-        btns.appendChild(el('a', { class: 'qm-btn pri', 'data-qm-mailto': '1', style: 'text-decoration:none', text: 'Outlook / mail app on this computer',
-          title: 'Opens the Outlook app (or the mail program set on this computer) with everything filled in',
+        btns.appendChild(el('a', { class: 'qm-btn pri', 'data-qm-mailto': '1', style: 'text-decoration:none', text: c.files.length ? 'Mail app (attachments downloaded)' : 'Outlook / mail app on this computer',
+          title: 'Opens the Outlook app (or the mail program set on this computer) with To, subject and text — a link cannot carry files, they are downloaded',
           href: 'mailto:' + c.to.map(enc).join(',') + '?' + (cc ? 'cc=' + enc(cc) + '&' : '') + 'subject=' + enc(c.subject) + '&body=' + enc(c.body),
           onclick: function () { dl(); opened(); } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-outlook-live': '1', text: 'Outlook.com (web)', title: 'Personal Outlook / Hotmail account in the browser',

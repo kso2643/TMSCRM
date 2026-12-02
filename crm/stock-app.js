@@ -420,7 +420,10 @@
     var save = el('button', { class: 'st-btn pri', id: 'st-item-save', text: it ? 'Save changes' : 'Add item' });
     var d = dialog(it ? 'Edit ' + it.itemCode : 'Add stock item', it ? 'Quantities change with Adjust or Upload.' : null,
       el('div', {}, [el('div', { class: 'st-grid' }, fields), msg]),
-      [el('button', { class: 'st-btn', text: 'Cancel', onclick: function () { d.close(); } }), save]);
+      [it && me().role === 'SUPER_ADMIN' ? el('button', { class: 'st-btn', id: 'st-item-del', style: 'color:#b91c1c;margin-right:auto', text: '🗑 Delete item', onclick: function () {   // Super Admin
+        if (!confirm('Delete stock item ' + it.itemCode + ' and its stock history? This cannot be undone.')) return;
+        api('DELETE', '/products/stock/' + it.id).then(function (j) { d.close(); toast(j.message); loadAll(); }).catch(function (e) { msg.appendChild(el('div', { class: 'st-err', text: e.message })); });
+      } }) : null, el('button', { class: 'st-btn', text: 'Cancel', onclick: function () { d.close(); } }), save]);
     save.onclick = function () {
       clear(msg);
       var body = {};

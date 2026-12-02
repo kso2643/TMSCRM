@@ -91,7 +91,7 @@ $tail"],
     private function guard(): array
     {
         $auth = authenticate();
-        if (!is_admin_tier($auth['role'])) sendError('Purchase orders are for Manager / Admin / Super Admin.', 403);
+        if (!is_admin_tier($auth['role']) && $auth['role'] !== 'ACCOUNTS') sendError('Purchase orders are for Manager / Admin / Accounts / Super Admin.', 403);
         return $auth;
     }
     private static function co($v): string { $v = strtoupper(trim((string) $v)); return in_array($v, self::COMPANIES, true) ? $v : 'TMS'; }
@@ -132,17 +132,52 @@ $tail"],
     }
 
     // ── purchase orders ──────────────────────────────────────────────────
-    private function nextNumber(string $co): string
+    /** PO number ending by who raises it: CEO (Super Admin), ADM (Admin / Manager), ACC (Accounts). The Super Admin can change them. */
+    public const SUFFIX_DEFAULT = ['SUPER_ADMIN' => 'CEO', 'ADMIN' => 'ADM', 'MANAGER' => 'ADM', 'ACCOUNTS' => 'ACC'];
+    public static function suffixes(): array
     {
+        $s = db()->prepare("SELECT v FROM `AppSetting` WHERE k='po-suffix'"); $s->execute();
+        $v = json_decode((string) $s->fetchColumn(), true);
+        $out = self::SUFFIX_DEFAULT;
+        if (is_array($v)) foreach ($out as $k => $_) if (isset($v[$k])) $out[$k] = preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $v[$k]));
+        return $out;
+    }
+    private function nextNumber(string $co, string $role = ''): string
+    {
+        // one running number per company and year for everybody; the ending says who raised it: TMS/PO/2026/0024/CEO
         $prefix = $co . '/PO/' . date('Y') . '/';
-        $s = db()->prepare('SELECT poNumber FROM `PurchaseOrder` WHERE poNumber LIKE ? ORDER BY poNumber DESC LIMIT 1'); $s->execute([$prefix . '%']);
-        $last = $s->fetchColumn();
-        return $prefix . str_pad((string) ($last ? (int) substr($last, strlen($prefix)) + 1 : 1), 4, '0', STR_PAD_LEFT);
+        $s = db()->prepare('SELECT poNumber FROM `PurchaseOrder` WHERE poNumber LIKE ?'); $s->execute([$prefix . '%']);
+        $max = 0;
+        foreach ($s->fetchAll(PDO::FETCH_COLUMN) as $n) $max = max($max, (int) substr($n, strlen($prefix)));
+        $suf = self::suffixes()[$role] ?? '';
+        return $prefix . str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT) . ($suf !== '' ? '/' . $suf : '');
+    }
+    private static function roleOf(string $userId): string
+    {
+        $s = db()->prepare('SELECT role FROM `User` WHERE id=?'); $s->execute([$userId]);
+        return (string) $s->fetchColumn();
     }
     public function nextNo(): void
     {
-        $this->guard();
-        sendSuccess(['poNumber' => $this->nextNumber(self::co(qp('company', 'TMS')))]);
+        $auth = $this->guard();
+        sendSuccess(['poNumber' => $this->nextNumber(self::co(qp('company', 'TMS')), $auth['role']), 'suffixes' => self::suffixes()]);
+    }
+    // GET / PUT /api/purchase-orders/suffixes — the PO number endings (Super Admin changes them)
+    public function getSuffixes(): void { $this->guard(); sendSuccess(['suffixes' => self::suffixes()]); }
+    public function saveSuffixes(): void
+    {
+        $auth = $this->guard();
+        if ($auth['role'] !== 'SUPER_ADMIN') sendError('Only the Super Admin can change the PO number endings.', 403);
+        $b = request_body(); $in = is_array($b['suffixes'] ?? null) ? $b['suffixes'] : [];
+        $out = [];
+        foreach (self::SUFFIX_DEFAULT as $k => $d) {
+            $v = preg_replace('/[^A-Z0-9]/', '', strtoupper((string) ($in[$k] ?? $d)));
+            if (strlen($v) > 6) sendError('Keep each ending to 6 letters / digits or less.', 400);
+            $out[$k] = $v;
+        }
+        db()->prepare("INSERT INTO `AppSetting` (k,v,updatedById,updatedAt) VALUES ('po-suffix',?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedById=VALUES(updatedById), updatedAt=VALUES(updatedAt)")
+            ->execute([json_encode($out), $auth['id'], now_sql()]);
+        sendSuccess(['suffixes' => $out], 'PO number endings saved');
     }
 
     private function load(string $id): array
@@ -274,7 +309,7 @@ $tail"],
         db()->beginTransaction();
         try {
             for ($try = 0; ; $try++) {
-                $h['poNumber'] = $this->nextNumber($h['company']);
+                $h['poNumber'] = $this->nextNumber($h['company'], $auth['role'] ?? self::roleOf($auth['id']));
                 try {
                     $row = $h + ['id' => $id, 'createdById' => $auth['id'], 'createdAt' => now_sql(), 'updatedAt' => now_sql()];
                     db()->prepare('INSERT INTO `PurchaseOrder` (' . implode(',', array_map(fn($k) => "`$k`", array_keys($row))) . ') VALUES (' . implode(',', array_fill(0, count($row), '?')) . ')')->execute(array_values($row));
@@ -294,7 +329,7 @@ $tail"],
         $auth = $this->guard();
         $old = $this->load($id);
         [$h, $items] = $this->clean(request_body());
-        if ($h['company'] !== $old['company']) $h['poNumber'] = $this->nextNumber($h['company']); // a TMS PO moved to APJ gets an APJ number
+        if ($h['company'] !== $old['company']) $h['poNumber'] = $this->nextNumber($h['company'], self::roleOf((string) $old['createdById'])); // a TMS PO moved to APJ gets an APJ number
         $h['updatedAt'] = now_sql();
         db()->beginTransaction();
         try {

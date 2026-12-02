@@ -131,6 +131,46 @@
     };
   })();
 
+  // ── "← Back" button in the top bar of every page (v11.58) ──
+  //    Goes back to the page you came from; opened directly (no CRM page before it) → Dashboard.
+  (function backButton() {
+    if (window.__crmBack || /^\/(login|trial-sheet)?\/?$/.test(location.pathname) || /^\/dashboard\/?$/.test(location.pathname)) return;
+    window.__crmBack = true;
+    function cameFromCrm() {
+      try { return document.referrer && new URL(document.referrer).origin === location.origin && new URL(document.referrer).pathname !== location.pathname; } catch (e) { return false; }
+    }
+    function goBack() {
+      if (cameFromCrm() && history.length > 1) history.back();
+      else location.href = '/dashboard/';
+    }
+    function add() {
+      if (document.getElementById('crm-back')) return true;
+      var hd = document.querySelector('header.fixed, header.sticky, header');
+      if (!hd) return false;
+      var b = document.createElement('button');
+      b.id = 'crm-back'; b.type = 'button';
+      b.setAttribute('aria-label', 'Back'); b.title = 'Back';
+      b.innerHTML = '<span aria-hidden="true" style="font-size:16px;line-height:1">←</span><span class="crm-back-t">Back</span>';
+      b.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.55);background:transparent;color:inherit;font-size:13px;font-weight:600;cursor:pointer;flex:0 0 auto';
+      b.addEventListener('click', goBack);
+      var h1 = hd.querySelector('h1');
+      if (h1 && h1.parentNode === hd) hd.insertBefore(b, h1); else hd.insertBefore(b, hd.children[1] || null);
+      if (!document.getElementById('crm-back-css')) {
+        var st = document.createElement('style'); st.id = 'crm-back-css';
+        st.textContent = '#crm-back:hover{background:rgba(148,163,184,.15)}@media (max-width:480px){#crm-back .crm-back-t{display:none}#crm-back{padding:6px 9px}}@media print{#crm-back{display:none}}';
+        document.head.appendChild(st);
+      }
+      return true;
+    }
+    if (!add()) {
+      var mo = new MutationObserver(function () { if (add()) mo.disconnect(); });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(function () { mo.disconnect(); }, 20000);
+    }
+    // React pages redraw the top bar — put the button back if it goes
+    setInterval(function () { if (!document.getElementById('crm-back')) add(); }, 1500);
+  })();
+
   // ── Photos open in the CRM's viewer (⬇ Download, ↗ Share), not as a download (v11.57) ──
   (function photoViewer() {
     if (window.__crmPhotoViewer) return;

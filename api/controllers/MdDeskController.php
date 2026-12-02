@@ -308,16 +308,33 @@ $tail"],
         $s->execute([$id]);
         $q = $s->fetch();
         if (!$q) sendError('Quotation not found.', 404);
-        $i = db()->prepare('SELECT itemCode, productName, quantity, unitPrice, discount, netPrice FROM `QuotationItem` WHERE quotationId=? ORDER BY sortOrder, createdAt');
+        $i = db()->prepare('SELECT qi.itemCode, qi.productName, qi.quantity, qi.unitPrice, qi.discount, qi.netPrice, p.brand FROM `QuotationItem` qi LEFT JOIN `Product` p ON p.id=qi.productId WHERE qi.quotationId=? ORDER BY qi.sortOrder, qi.createdAt');
         $i->execute([$id]);
-        $items = array_map(fn($r) => ['itemCode' => $r['itemCode'], 'productName' => $r['productName'], 'quantity' => (float) $r['quantity'],
+        $items = array_map(fn($r) => ['itemCode' => $r['itemCode'], 'productName' => $r['productName'], 'brand' => (string) ($r['brand'] ?? ''), 'quantity' => (float) $r['quantity'],
             'price' => (float) $r['unitPrice'], 'discount' => (float) $r['discount'], 'net' => (float) $r['netPrice']], $i->fetchAll());
         $q['totalAmount'] = (float) $q['totalAmount'];
         sendSuccess(['quotation' => $q, 'items' => $items]);
     }
 
     /** Item lines from the body → clean list (code, product, qty, price, discount, net). */
-    private static function itemLines($raw): array
+    // GET /api/md-desk/brands — every brand we know (products, stock, vendors' price lists and brand masters) for the dropdown
+    public function brands(): void
+    {
+        self::auth();
+        $all = [];
+        $add = function ($b) use (&$all) { $b = trim(preg_replace('/\s+/', ' ', (string) $b)); if ($b !== '' && mb_strlen($b) <= 60) { $k = mb_strtolower($b); if (!isset($all[$k])) $all[$k] = $b; } };
+        foreach (["SELECT DISTINCT brand FROM `Product` WHERE brand IS NOT NULL AND brand<>''", "SELECT DISTINCT brand FROM `Stock` WHERE brand IS NOT NULL AND brand<>''",
+                  "SELECT DISTINCT brand FROM `VendorItem` WHERE brand IS NOT NULL AND brand<>''"] as $sql) {
+            try { foreach (db()->query($sql)->fetchAll(PDO::FETCH_COLUMN) as $b) $add($b); } catch (Throwable $e) {}
+        }
+        try { foreach (db()->query("SELECT brands FROM `Vendor` WHERE brands IS NOT NULL AND brands<>''")->fetchAll(PDO::FETCH_COLUMN) as $l) foreach (preg_split('/[,;\/]+/', $l) as $b) $add($b); } catch (Throwable $e) {}
+        try { foreach (db()->query("SELECT items FROM `MdDeskItem` WHERE type='QUOTATION' AND items LIKE '%\"brand\"%' ORDER BY createdAt DESC LIMIT 300")->fetchAll(PDO::FETCH_COLUMN) as $j) foreach ((json_decode($j, true) ?: []) as $l) if (!empty($l['brand'])) $add($l['brand']); } catch (Throwable $e) {}
+        $list = array_values($all);
+        natcasesort($list);
+        sendSuccess(['brands' => array_values($list)]);
+    }
+
+    private static function itemLines($raw, bool $needBrand = false): array
     {
         $out = [];
         foreach ((array) $raw as $k => $it) {
@@ -327,11 +344,13 @@ $tail"],
             $qty = self::money($it['quantity'] ?? null); $price = self::money($it['price'] ?? null); $disc = self::money($it['discount'] ?? null);
             $sup = mb_substr(trim((string) ($it['supplier'] ?? '')), 0, 150);
             $lead = mb_substr(trim((string) ($it['leadTime'] ?? '')), 0, 60);
+            $brand = mb_substr(trim((string) ($it['brand'] ?? '')), 0, 100);
             if ($code === '' && $prod === '' && $price === null) continue;
             if ($code === '' && $prod === '') sendError('Line ' . ($k + 1) . ': enter the item code or product.', 400);
+            if ($needBrand && $brand === '') sendError('Line ' . ($k + 1) . ' (' . ($code ?: $prod) . '): choose the brand.', 400);
             if ($disc !== null && ($disc < 0 || $disc > 100)) sendError('Line ' . ($k + 1) . ': discount must be between 0 and 100 %.', 400);
             $net = $price === null ? null : round($price * (1 - ($disc ?? 0) / 100), 2);
-            $out[] = ['itemCode' => $code, 'productName' => $prod, 'quantity' => $qty, 'supplier' => $sup, 'leadTime' => $lead, 'price' => $price, 'discount' => $disc, 'net' => $net];
+            $out[] = ['itemCode' => $code, 'productName' => $prod, 'brand' => $brand, 'quantity' => $qty, 'supplier' => $sup, 'leadTime' => $lead, 'price' => $price, 'discount' => $disc, 'net' => $net];
         }
         return array_slice($out, 0, 100);
     }
@@ -372,7 +391,7 @@ $tail"],
         $amount = self::money($b['amount'] ?? null);
         $due = to_date_only($b['dueDate'] ?? null);
         if ($disc !== null && ($disc < 0 || $disc > 100)) sendError('Discount must be between 0 and 100 %.', 400);
-        $lines = in_array($type, ['PRICE', 'QUOTATION'], true) ? self::itemLines($b['items'] ?? []) : [];
+        $lines = in_array($type, ['PRICE', 'QUOTATION'], true) ? self::itemLines($b['items'] ?? [], $type === 'QUOTATION') : [];
         $custId = trim((string) ($b['customerId'] ?? '')) ?: null;
         $firm = strtoupper(trim((string) ($b['firm'] ?? '')));
         if (!in_array($firm, ['TMS', 'APJ'], true)) $firm = null;

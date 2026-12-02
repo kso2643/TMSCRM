@@ -646,8 +646,12 @@ public class MainActivity extends AppCompatActivity {
                 String subject = o.optString("subject", ""), body = o.optString("body", "");
                 JSONArray files = o.optJSONArray("files");
                 ArrayList<Uri> uris = new ArrayList<>();
-                File dir = new File(getCacheDir(), "mail");
-                if (dir.exists()) { File[] old = dir.listFiles(); if (old != null) for (File f : old) f.delete(); }
+                // v1.0.15: a new folder per mail (the old way emptied the folder on the next tap, sometimes while
+                // Gmail was still reading the files → mail without attachments); folders older than a day are cleared
+                File root = new File(getCacheDir(), "mail");
+                File[] olds = root.listFiles();
+                if (olds != null) for (File d : olds) if (System.currentTimeMillis() - d.lastModified() > 86400000L) { File[] in = d.listFiles(); if (in != null) for (File f : in) f.delete(); d.delete(); }
+                File dir = new File(root, String.valueOf(System.currentTimeMillis()));
                 if (files != null && files.length() > 0) {
                     if (!dir.exists() && !dir.mkdirs()) throw new Exception("Storage not available");
                     for (int k = 0; k < files.length(); k++) {
@@ -664,6 +668,8 @@ public class MainActivity extends AppCompatActivity {
                 if (uris.isEmpty()) {
                     i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
                 } else {
+                    // no "selector" any more — Gmail dropped the attachments when one was set. Instead the chooser
+                    // lists only the e-mail apps, each given read access to the files.
                     i = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
                     i.setType(uris.size() == 1 ? files.getJSONObject(0).optString("mime", "application/pdf") : "*/*");
                     if (uris.size() == 1) i.putExtra(Intent.EXTRA_STREAM, uris.get(0)); else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
@@ -671,15 +677,38 @@ public class MainActivity extends AppCompatActivity {
                     for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
                     i.setClipData(clip);
                     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    i.setSelector(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))); // only e-mail apps
                 }
                 i.putExtra(Intent.EXTRA_EMAIL, to);
                 if (cc.length > 0) i.putExtra(Intent.EXTRA_CC, cc);
                 i.putExtra(Intent.EXTRA_SUBJECT, subject);
                 i.putExtra(Intent.EXTRA_TEXT, body);
                 final Intent send = i;
+                final ArrayList<Uri> grants = uris;
                 runOnUiThread(() -> {
-                    try { startActivity(Intent.createChooser(send, "Send the mail with")); }
+                    try {
+                        Intent chooser;
+                        if (grants.isEmpty()) chooser = Intent.createChooser(send, "Send the mail with");
+                        else {
+                            // e-mail apps = the apps that open mailto: links
+                            java.util.List<android.content.pm.ResolveInfo> mail = getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0);
+                            ArrayList<Intent> targets = new ArrayList<>();
+                            java.util.HashSet<String> seen = new java.util.HashSet<>();
+                            for (android.content.pm.ResolveInfo r : mail) {
+                                String pkg = r.activityInfo.packageName;
+                                if (!seen.add(pkg)) continue;
+                                Intent t = new Intent(send); t.setPackage(pkg);
+                                if (t.resolveActivity(getPackageManager()) == null) continue;
+                                for (Uri u : grants) grantUriPermission(pkg, u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                targets.add(t);
+                            }
+                            if (targets.isEmpty()) chooser = Intent.createChooser(send, "Send the mail with");
+                            else {
+                                chooser = Intent.createChooser(targets.remove(0), "Send the mail with");
+                                if (!targets.isEmpty()) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, targets.toArray(new android.os.Parcelable[0]));
+                            }
+                        }
+                        startActivity(chooser);
+                    }
                     catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, "No e-mail app found — install Gmail or Outlook.", Toast.LENGTH_LONG).show(); }
                 });
             } catch (Exception e) {

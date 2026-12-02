@@ -147,7 +147,7 @@
     function load() {
       var q = 'from=' + st.from + '&to=' + st.to + (st.type ? '&type=' + st.type : '') + (st.search ? '&search=' + encodeURIComponent(st.search) : '');
       api('GET', '/petty-cash?' + q).then(function (j) {
-        var d = j.data; st.level = d.level; st.categories = d.categories || []; st.limits = d.limits || {};
+        var d = j.data; st.level = d.level; st.categories = d.categories || []; st.customCategories = d.customCategories || []; st.limits = d.limits || {};
         setBtn.style.display = st.limits.canSet ? '' : 'none';
         addIn.style.display = addOut.style.display = canAdd() ? '' : 'none';
         render(d);
@@ -298,8 +298,8 @@
         var hand = (L.balanceNow || 0) - (x ? (x.type === 'IN' ? x.amount : -x.amount) : 0);
         hint.textContent = 'Cash in hand: ' + (money(hand) || '₹0') + (L.limit != null ? ' · limit ' + money(L.limit) + (cur === 'IN' ? ' · you can receive up to ' + money(Math.max(0, L.limit - hand)) : '') : '');
       }
-      var cat = el('select', { class: 'pc-in', id: 'pc-e-cat' }, st.categories.map(function (c) { return el('option', { value: c, text: c }); }));
-      cat.value = x && x.category ? x.category : 'Other';
+      var cat = el('select', { class: 'pc-in', id: 'pc-e-cat' }, [el('option', { value: '', text: '— Choose category —' })].concat(st.categories.map(function (c) { return el('option', { value: c, text: c }); })));
+      cat.value = x && x.category ? x.category : '';
       if (x && x.category && st.categories.indexOf(x.category) < 0) { cat.appendChild(el('option', { value: x.category, text: x.category })); cat.value = x.category; }
       var desc = el('input', { class: 'pc-in', id: 'pc-e-desc', value: x ? x.description : '' });
       var paid = el('input', { class: 'pc-in', id: 'pc-e-paid', value: x ? (x.paidTo || '') : '' });
@@ -308,12 +308,35 @@
       mode.value = x ? x.mode : 'CASH';
       var files = el('input', { type: 'file', accept: 'image/*,.pdf', multiple: true, id: 'pc-e-files', class: 'pc-in' });
       var err = el('div', { class: 'pc-err' });
-      catF = el('div', { class: 'pc-f' }, [el('label', { text: 'Category' }), cat]);
+      // "Other" → write what it is; that name is saved as a new category for next time
+      var other = el('input', { class: 'pc-in', id: 'pc-e-other', placeholder: 'What is it? e.g. Pooja items', maxlength: '60', style: 'margin-top:6px' });
+      var otherHint = el('div', { class: 'pc-hint', id: 'pc-e-other-hint', text: 'Write the category name — it is added to the list for next time.' });
+      var isSA = (function () { try { return JSON.parse(localStorage.getItem('crm_user') || '{}').role === 'SUPER_ADMIN'; } catch (e) { return false; } })();
+      var rmCat = el('button', { type: 'button', class: 'pc-btn', id: 'pc-e-cat-rm', style: 'margin-top:6px;font-size:12px;padding:3px 8px', text: '✕ Remove this category from the list', onclick: function () {
+        var n = cat.value;
+        if (!confirm('Remove "' + n + '" from the category list? Old entries keep it.')) return;
+        api('DELETE', '/petty-cash/categories?name=' + encodeURIComponent(n)).then(function (j) {
+          st.categories = j.data.categories; st.customCategories = (st.customCategories || []).filter(function (c) { return c !== n; });
+          var o = cat.querySelector('option[value="' + n.replace(/"/g, '\\"') + '"]'); if (o) o.remove();
+          cat.value = 'Other'; syncOther(); toast(j.message);
+        }).catch(function (e) { toast(e.message, 'err'); });
+      } });
+      function syncOther() {
+        var o = cat.value === 'Other';
+        other.style.display = otherHint.style.display = o ? '' : 'none';
+        rmCat.style.display = isSA && (st.customCategories || []).indexOf(cat.value) !== -1 ? '' : 'none';
+      }
+      cat.addEventListener('change', function () { syncOther(); if (cat.value === 'Other') other.focus(); });
+      syncOther();
+      catF = el('div', { class: 'pc-f' }, [el('label', { text: 'Category' }), cat, other, otherHint, rmCat]);
       paidLab = el('label', { text: 'Paid to' });
       var saveBtn = el('button', { class: 'pc-btn pri', id: 'pc-e-save', text: 'Save' });
       saveBtn.addEventListener('click', function () {
-        err.textContent = ''; saveBtn.disabled = true;
-        var body = { type: cur, entryDate: date.value, amount: amt.value, category: cur === 'OUT' ? cat.value : '', description: desc.value.trim(), paidTo: paid.value.trim(), billNo: billNo.value.trim(), mode: mode.value };
+        err.textContent = '';
+        if (cur === 'OUT' && !cat.value) { err.textContent = 'Choose the category.'; cat.focus(); return; }
+        if (cur === 'OUT' && cat.value === 'Other' && !other.value.trim() && !(x && x.category === 'Other')) { err.textContent = 'Category is "Other" — write what it is. It is added to the list for next time.'; other.focus(); return; }
+        saveBtn.disabled = true;
+        var body = { type: cur, entryDate: date.value, amount: amt.value, category: cur === 'OUT' ? cat.value : '', otherCategory: cur === 'OUT' && cat.value === 'Other' ? other.value.trim() : '', description: desc.value.trim(), paidTo: paid.value.trim(), billNo: billNo.value.trim(), mode: mode.value };
         (x ? api('PUT', '/petty-cash/' + x.id, body) : api('POST', '/petty-cash', body)).then(function (j) {
           var e = j.data.entry;
           return uploadBills(e, files.files).then(function () { toast(files.files.length ? (x ? 'Entry updated' : 'Saved') + ' with ' + files.files.length + ' bill' + (files.files.length > 1 ? 's' : '') : j.message); });

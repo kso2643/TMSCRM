@@ -1,3 +1,52 @@
+# Update — 2 Dec: Fund planning, brand on CEO Desk quotations, PO number endings, Back button, order dates per product, petty cash "Other", Super Admin delete, quotation mail fixes, more contact persons
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. **Phone app:** install **APJ-CRM-1.0.15** (quotation mail attachments into Gmail / Outlook).
+
+1. **CEO Desk → 💰 Fund planning** (CEO, Admin, Accounts):
+   - Month by month: money in hand on the 1st (bank + cash), **payments to make** and **money expected in**, each with a due date and priority.
+   - Totals, **closing balance**, week by week, and the balance after every line by date — the **first day the money falls short** is shown in red.
+   - Accounts / Admin add payments → the **CEO approves or holds** them (the CEO gets an alert) → **✓ Paid / ✓ Received** when done. A held payment is not counted.
+   - **→ Next month** moves an unpaid line to the same day next month.
+   - **💡 From Accounts**: open vendor bills and customer invoices due by month end — **+ Add to plan** in one tap.
+   - **⬇ Excel** of the month.
+2. **CEO Desk quotation — Brand dropdown** on every item (all brands from Products, Stock and Vendors, plus "+ Other brand…").
+   - Filled in by itself when a product is picked from the search or copied from a quotation.
+   - **Required** on new quotations. The brand shows on the item list and in "Edit items".
+3. **PO number ending shows who raised it**: one running number for everybody, e.g. `TMS/PO/2026/0024/CEO` (Super Admin), `/ADM` (Admin, Manager), `/ACC` (Accounts).
+   - The Super Admin can change the endings: Vendors → Purchase orders → **⚙ PO no. endings**.
+   - **Accounts can now open Vendors and raise purchase orders.**
+4. **← Back** button in the top bar of every page (not on the Dashboard). It goes to the page you came from; a page opened directly goes back to the Dashboard.
+5. **Orders — dates per product.** The unlabelled date box was each product's expected arrival. Now every product has its own:
+   - **Ordered from supplier on** — set to today when you press **Ordered**, and can be changed.
+   - **Expected arrival**
+   - **Save dates** saves both. The product line reads "Ordered on 30 Nov 2026 · arriving 12 Dec 2026".
+   - Giving an "ordered on" date marks that product Ordered. Arrival before the order date, or an order date in the future, is refused.
+6. **Petty cash — "Other" category:**
+   - Choosing **Other** shows a box: write what it is (e.g. *Pooja items*). That name is saved as the category and **added to the list** for next time.
+   - The category no longer starts as "Other"; it must be chosen.
+   - The Super Admin can remove a typed-in category from the list (old entries keep it).
+   - **Super Admin "🗑 Delete" added where it was missing:**
+     - **Meetings** (a visit, with its photos / voice notes)
+     - **Fuel expense** (a day's claim with its bills)
+     - **Leaves** (any leave, approved or rejected too)
+     - **Stock** (an item, in its editor)
+     - **Trials**
+7. **Quotation mail:**
+   - Ends with the **sales person's regards**: *Thanks & Regards, name, designation, mobile, e-mail, company*. The person is whoever made the quotation (from their user profile, so fill in phone and designation on the Users page). Saved standard wording gets it too.
+   - **Attachments that went missing — fixed:**
+     - A quotation with a blank company value gave **no PDF**; now it always has one.
+     - A catalogue whose file is gone now gives a clear error instead of a mail without it.
+     - **Phone app 1.0.15**: Gmail sometimes dropped the attachments. The app now hands the files to each mail app directly and keeps each mail's files separately.
+     - **On a computer:** new **📎 Outlook app — with attachments** downloads the whole mail as one file. Open it, and Outlook shows the mail with every attachment ready; press Send. Each attachment can also be downloaded on its own. A link to Gmail / Outlook in the browser still cannot carry files, so drag them in.
+8. **Customers — more contact persons.**
+   - Under the main contact in Add / Edit: **More contact persons**, with name, mobile, designation and e-mail (optional). **+ Add contact person**, **✕** to remove; saved with **Save**.
+   - The customer page lists them all with **📞 Call / 💬 WhatsApp / ✉ Mail**.
+   - The customer search also finds a customer by these names / numbers.
+
+**Bug found and fixed while testing:** the quotation PDF was skipped silently for a quotation without a company value (see 7).
+
+---
+
 # Update — 20 Nov: Excel templates + upload on the pages, alert Dismiss fixed, photo viewer with Download / Share, map in the customer form, bug fixes
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. **Phone app:** install **APJ-CRM-1.0.14** (photo "Share → Other apps").

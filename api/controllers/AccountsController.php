@@ -186,6 +186,12 @@ class AccountsController
         return $rows;
     }
 
+    /** Open invoices / vendor bills (balance > 0) — used by Fund planning on the CEO Desk. */
+    public static function openDocs(string $kind): array
+    {
+        new self();
+        return array_values(array_filter(self::query(['kind' => [$kind]]), fn($r) => $r['balance'] > 0));
+    }
     private static function query(array $f): array
     {
         $where = []; $p = [];

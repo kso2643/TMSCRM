@@ -1,6 +1,36 @@
 <?php
 class CustomerController
 {
+    public function __construct()
+    {
+        // more contact persons per customer (v11.58): [{name, phone, designation, email}]
+        ensure_schema(['Customer' => ['create' => '', 'columns' => ['contacts' => 'MEDIUMTEXT NULL']]], 'v11.58 customer contacts');
+    }
+
+    /** The extra contact persons from the form → clean list (name + mobile required; 10-digit Indian mobile or a landline). */
+    public static function cleanContacts($list): array
+    {
+        if (!is_array($list)) return [];
+        $out = []; $n = 0;
+        foreach ($list as $c) {
+            if (!is_array($c)) continue;
+            $n++;
+            $name = mb_substr(trim((string) ($c['name'] ?? '')), 0, 120);
+            $phone = mb_substr(trim((string) ($c['phone'] ?? '')), 0, 30);
+            $des = mb_substr(trim((string) ($c['designation'] ?? '')), 0, 120);
+            $email = strtolower(mb_substr(trim((string) ($c['email'] ?? '')), 0, 160));
+            if ($name === '' && $phone === '' && $des === '' && $email === '') continue;   // empty row
+            if ($name === '') sendError("Contact person $n: enter the name.", 400);
+            if ($phone === '') sendError("Contact person $n ($name): enter the mobile number.", 400);
+            $digits = preg_replace('/\D/', '', $phone);
+            if (strlen($digits) < 6 || strlen($digits) > 13) sendError("Contact person $n ($name): \"$phone\" is not a phone number.", 400);
+            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) sendError("Contact person $n ($name): \"$email\" is not an e-mail address.", 400);
+            $out[] = ['name' => $name, 'phone' => $phone, 'designation' => $des, 'email' => $email];
+            if (count($out) >= 30) break;
+        }
+        return $out;
+    }
+
     // GET /api/customers
     public function index(): void
     {
@@ -14,8 +44,8 @@ class CustomerController
         $where = ['c.isActive=1']; $params = [];
         if ($search) {
             $like = "%$search%";
-            $where[] = '(c.companyName LIKE ? OR c.contactPerson LIKE ? OR c.contactNumber LIKE ? OR c.location LIKE ? OR c.email LIKE ?)';
-            $params = array_merge($params, [$like,$like,$like,$like,$like]);
+            $where[] = '(c.companyName LIKE ? OR c.contactPerson LIKE ? OR c.contactNumber LIKE ? OR c.location LIKE ? OR c.email LIKE ? OR c.contacts LIKE ?)';
+            $params = array_merge($params, [$like,$like,$like,$like,$like,$like]);
         }
         if ($category)    { $where[] = 'c.category=?';    $params[] = $category; }
         if ($industryType){ $where[] = 'c.industryType=?';$params[] = $industryType; }
@@ -111,6 +141,7 @@ class CustomerController
         $s->execute([$companyName]);
         $dup = $s->fetch();
         if ($dup) sendError("\"$companyName\" already exists in the database (ID: {$dup['id']}).", 409);
+        $contacts = self::cleanContacts($b['contacts'] ?? []);
 
         $id = gen_id();
         $lat = isset($b['lat']) && $b['lat'] !== '' ? (float)$b['lat'] : null;
@@ -137,6 +168,7 @@ class CustomerController
             trim($b['remarks'] ?? '') ?: null,
             $auth['id'], now_sql(), now_sql(),
         ]);
+        if ($contacts) db()->prepare('UPDATE `Customer` SET contacts=? WHERE id=?')->execute([json_encode($contacts, JSON_UNESCAPED_UNICODE), $id]);
         log_activity($auth['id'], 'CUSTOMER_CREATED', 'Customer', $id, ['companyName' => $companyName]);
         $this->show($id);
     }
@@ -168,6 +200,7 @@ class CustomerController
         if (array_key_exists('machineDetails',$b)){ $sets[]='machineDetails=?';$params[]=$b['machineDetails']; }
         if (!empty($b['status']))                 { $sets[]='status=?';        $params[]=$b['status']; }
         if (array_key_exists('remarks',$b))       { $sets[]='remarks=?';       $params[]=$str('remarks') ?: null; }
+        if (array_key_exists('contacts',$b))      { $cl = self::cleanContacts($b['contacts']); $sets[]='contacts=?'; $params[]=$cl ? json_encode($cl, JSON_UNESCAPED_UNICODE) : null; }
 
         if ($sets) {
             $sets[] = 'updatedAt=?'; $params[] = now_sql(); $params[] = $id;
@@ -292,6 +325,8 @@ class CustomerController
         $row['lng']  = $row['lng']  !== null ? (float)$row['lng']  : null;
         $row['geoFenceRadius'] = (int)($row['geoFenceRadius'] ?? 200);
         $row['createdBy'] = ['id' => $row['cb_id'] ?? null, 'name' => $row['cb_name'] ?? null];
+        $cl = json_decode((string) ($row['contacts'] ?? ''), true);
+        $row['contacts'] = is_array($cl) ? $cl : [];
         $row['_count']    = ['meetings' => (int)($row['meetings_count'] ?? 0)];
         unset($row['cb_id'], $row['cb_name'], $row['meetings_count']);
         return $row;

@@ -558,8 +558,8 @@ class QuotationController
         $is = db()->prepare('SELECT qi.* FROM `QuotationItem` qi WHERE qi.quotationId=? ORDER BY qi.sortOrder ASC, qi.createdAt ASC, qi.id ASC');
         $is->execute([$id]);
         $q['items'] = $is->fetchAll();
-        $co = $q['company'] ?? 'TMS';
-        if ($co !== 'APJ' && $co !== 'TMS') return null;
+        // a quotation with no / an odd company value still gets its PDF (it used to come back empty → mail without the PDF)
+        $co = strtoupper(trim((string) ($q['company'] ?? ''))) === 'APJ' ? 'APJ' : 'TMS';
         $pdf = $co === 'APJ' ? (new ApjQuotationPdf($q, $q['items']))->render() : (new TMSQuotationPdf($q, $q['items']))->render();
         return [str_replace('/', '-', $q['quotationNumber']) . '.pdf', $pdf->output()];
     }

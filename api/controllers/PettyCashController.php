@@ -35,6 +35,50 @@ class PettyCashController
                                'Fuel', 'Labour / loading', 'Telephone & internet', 'Cleaning', 'Other'];
     private const MODES = ['CASH', 'UPI', 'CARD', 'BANK'];
 
+    /** Categories typed in under "Other" are kept and offered next time (Super Admin can remove them). */
+    public static function customCategories(): array
+    {
+        $s = db()->prepare("SELECT v FROM `AppSetting` WHERE k='petty-cash-categories'"); $s->execute();
+        $v = json_decode((string) $s->fetchColumn(), true);
+        return is_array($v) ? array_values(array_filter($v, 'is_string')) : [];
+    }
+    private static function saveCustom(array $list, string $uid): void
+    {
+        db()->prepare("INSERT INTO `AppSetting` (k,v,updatedById,updatedAt) VALUES ('petty-cash-categories',?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedById=VALUES(updatedById), updatedAt=VALUES(updatedAt)")
+            ->execute([json_encode(array_values($list), JSON_UNESCAPED_UNICODE), $uid, now_sql()]);
+    }
+    public static function allCategories(): array
+    {
+        $base = array_values(array_filter(self::CATEGORIES, fn($c) => $c !== 'Other'));
+        $low = array_map('mb_strtolower', $base);
+        foreach (self::customCategories() as $c) if (!in_array(mb_strtolower($c), $low, true)) { $base[] = $c; $low[] = mb_strtolower($c); }
+        $base[] = 'Other';
+        return $base;
+    }
+    /** "Other" + a typed name → that name becomes the category and joins the list. */
+    private static function resolveOther(array &$f, array $b, string $uid): void
+    {
+        if ($f['type'] !== 'OUT') return;
+        $typed = mb_substr(trim(preg_replace('/\s+/', ' ', (string) ($b['otherCategory'] ?? ''))), 0, 60);
+        if ($f['category'] !== 'Other' || $typed === '') return;
+        if (mb_strtolower($typed) === 'other') sendError('Write the name of the category, not "Other".', 400);
+        foreach (self::allCategories() as $c) if (mb_strtolower($c) === mb_strtolower($typed)) { $f['category'] = $c; return; }
+        $f['category'] = $typed;
+        $list = self::customCategories(); $list[] = $typed; self::saveCustom($list, $uid);
+    }
+    // DELETE /api/petty-cash/categories?name= — Super Admin removes a typed-in category from the list (old entries keep it)
+    public function removeCategory(): void
+    {
+        [$auth] = $this->viewer();
+        if ($auth['role'] !== 'SUPER_ADMIN') sendError('Only the Super Admin can remove a category.', 403);
+        $name = trim((string) qp('name', ''));
+        $list = self::customCategories();
+        $left = array_values(array_filter($list, fn($c) => mb_strtolower($c) !== mb_strtolower($name)));
+        if (count($left) === count($list)) sendError(in_array($name, self::CATEGORIES, true) ? 'The standard categories cannot be removed.' : 'Category not found.', 400);
+        self::saveCustom($left, $auth['id']);
+        sendSuccess(['categories' => self::allCategories()], '"' . $name . '" removed from the list');
+    }
+
     public function __construct()
     {
         $tail = ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
@@ -205,7 +249,7 @@ $tail"],
         $in = round((float) $t['i'], 2); $o = round((float) $t['o'], 2);
         $noBill = count(array_filter($out, fn($x) => $x['type'] === 'OUT' && !$x['bills']));
         $set = self::settings(); $now = self::balanceNow();
-        sendSuccess(['entries' => $out, 'from' => $from, 'to' => $to, 'level' => $lvl, 'categories' => self::CATEGORIES,
+        sendSuccess(['entries' => $out, 'from' => $from, 'to' => $to, 'level' => $lvl, 'categories' => self::allCategories(), 'customCategories' => self::customCategories(),
                      'limits' => ['limit' => $set['limit'], 'lowAlert' => $set['lowAlert'], 'balanceNow' => $now,
                                   'low' => $set['lowAlert'] !== null && $now <= $set['lowAlert'],
                                   'topUp' => $set['limit'] !== null ? max(0, round($set['limit'] - $now, 2)) : null,
@@ -244,8 +288,10 @@ $tail"],
     public function create(): void
     {
         [$auth] = $this->viewer();
-        $f = $this->fields(request_body());
+        $b = request_body();
+        $f = $this->fields($b);
         [$before, $after] = self::checkLimits($f);
+        self::resolveOther($f, $b, $auth['id']);
         $id = gen_id();
         $cols = array_keys($f);
         db()->prepare('INSERT INTO `PettyCash` (id,' . implode(',', $cols) . ',createdById,createdAt,updatedAt) VALUES (?' . str_repeat(',?', count($cols)) . ',?,?,?)')
@@ -260,8 +306,10 @@ $tail"],
     {
         [$auth] = $this->viewer();
         $old = $this->row($id);
-        $f = $this->fields(request_body());
+        $b = request_body();
+        $f = $this->fields($b);
         [, $after] = self::checkLimits($f, $id);
+        self::resolveOther($f, $b, $auth['id']);
         $before = round(self::balanceNow($id) + ($old['type'] === 'IN' ? (float) $old['amount'] : -(float) $old['amount']), 2);
         $sets = implode(',', array_map(fn($c) => "$c=?", array_keys($f)));
         db()->prepare("UPDATE `PettyCash` SET $sets, updatedById=?, updatedAt=? WHERE id=?")->execute(array_merge(array_values($f), [$auth['id'], now_sql(), $id]));

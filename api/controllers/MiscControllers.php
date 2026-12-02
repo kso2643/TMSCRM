@@ -358,9 +358,12 @@ class LeaveController
         $s = db()->prepare('SELECT userId, status FROM `Leave` WHERE id=?'); $s->execute([$id]);
         $r = $s->fetch();
         if (!$r) sendError('Leave request not found.', 404);
-        if ($r['userId'] !== $auth['id'] || $r['status'] !== 'PENDING') sendError('Only your own pending request can be withdrawn.', 403);
+        // the Super Admin can delete any leave (approved / rejected too); others only withdraw their own pending request
+        $sa = $auth['role'] === 'SUPER_ADMIN';
+        if (!$sa && ($r['userId'] !== $auth['id'] || $r['status'] !== 'PENDING')) sendError('Only your own pending request can be withdrawn.', 403);
         db()->prepare('DELETE FROM `Leave` WHERE id=?')->execute([$id]);
-        sendSuccess([], 'Request withdrawn');
+        if ($sa && $r['userId'] !== $auth['id']) log_activity($auth['id'], 'LEAVE_DELETED', 'Leave', $id, ['status' => $r['status']]);
+        sendSuccess([], $sa && $r['userId'] !== $auth['id'] ? 'Leave deleted' : 'Request withdrawn');
     }
 }
 

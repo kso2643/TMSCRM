@@ -35,6 +35,17 @@
   function currentUser() {
     try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch (e) { return null; }
   }
+  // Super Admin: delete a day's fuel / travel entry with its bills
+  function saDelete(r, after) {
+    if ((currentUser() || {}).role !== 'SUPER_ADMIN') return null;
+    var b = el('button', { class: 'p-1 rounded text-xs', style: 'color:#b91c1c;margin-left:6px', title: 'Delete (Super Admin)', text: '🗑', 'data-fe-del': r.id });
+    b.onclick = function () {
+      if (!confirm('Delete the fuel / travel entry of ' + ((r.user && r.user.name) || 'this day') + ' on ' + fmtDate(r.date) + ' with its bills? This cannot be undone.')) return;
+      b.disabled = true;
+      api('DELETE', '/fuel-expense/' + encodeURIComponent(r.id)).then(function () { if (typeof after === 'function') after(); }).catch(function (e) { b.disabled = false; alert(e.message); });
+    };
+    return b;
+  }
   function isAdmin() {
     var u = currentUser();
     return !!u && ADMIN_ROLES.indexOf(u.role) !== -1;
@@ -613,7 +624,8 @@
                 el('button', {
                   class: 'p-1 rounded text-slate-400 hover:text-slate-600', title: 'Bills & misc. items', text: '🧾', 'data-open-bills': r.id,
                   onclick: function () { openBills(r, loadAll); }
-                })
+                }),
+                saDelete(r, loadAll)
               ])
             ]));
           });
@@ -665,7 +677,8 @@
               el('td', { class: 'px-4 py-2.5', text: r.fuelCost != null ? fmt(r.fuelCost) : '—' }),
               el('td', { class: 'px-4 py-2.5', text: fmt(r.miscAmount) }),
               el('td', { class: 'px-4 py-2.5 font-semibold', text: r.totalAmount != null ? fmt(r.totalAmount) : '—' }),
-              el('td', { class: 'px-4 py-2.5' }, [el('button', { class: 'text-xs text-primary', 'data-open-bills': r.id, text: '🧾 View', onclick: function () { openBills(r); } })])
+              el('td', { class: 'px-4 py-2.5 whitespace-nowrap' }, [el('button', { class: 'text-xs text-primary', 'data-open-bills': r.id, text: '🧾 View', onclick: function () { openBills(r); } }),
+                saDelete(r, loadAllUsers)])
             ]));
           });
           wrap.appendChild(el('div', { class: 'card overflow-hidden' }, [

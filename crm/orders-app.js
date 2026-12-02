@@ -1132,7 +1132,7 @@
 
         var metaBits = [i.category, i.brand, i.unitPrice != null ? '@ ₹' + Number(i.unitPrice).toLocaleString('en-IN') : ''].filter(Boolean).join(' · ');
         var procLabel = labelOf(PROCUREMENT_STATUSES, i.procurementStatus);
-        var procLine = procLabel + (i.expectedDeliveryDate ? ' · arriving ' + fmtDate(i.expectedDeliveryDate) : '');
+        var procLine = procLabel + (i.procurementStatus === 'ORDERED' && i.orderedOn ? ' on ' + fmtDate(i.orderedOn) : '') + (i.expectedDeliveryDate ? ' · arriving ' + fmtDate(i.expectedDeliveryDate) : '');
 
         var row = el('div', { class: 'ox-item' + (full(i) ? ' ox-item-on' : done > 0 ? ' ox-item-part' : ''), 'data-line': i.itemCode || '' }, [
           cb,
@@ -1157,21 +1157,33 @@
         // ordered this specific line from OUR supplier, not whether it's
         // been handed to the customer.
         if (isAdmin()) {
-          var etaI = el('input', { type: 'date', class: INPUT, style: 'max-width:140px', 'aria-label': 'Expected arrival: ' + i.productName });
-          etaI.value = i.expectedDeliveryDate ? String(i.expectedDeliveryDate).slice(0, 10) : '';
-          etaI.addEventListener('click', function (e) { e.stopPropagation(); });
-          var itemRow = el('div', { class: 'flex items-center gap-2 px-3 py-2 border-t border-slate-100 dark:border-slate-800 flex-wrap' }, [
+          // Each product has its own dates: the day WE ordered it from our supplier, and when it is expected here.
+          function dbox(label, val, aria, attr) {
+            var x = el('input', { type: 'date', class: INPUT, style: 'max-width:150px', 'aria-label': aria + ': ' + i.productName });
+            x.setAttribute(attr, i.id);
+            x.value = val ? String(val).slice(0, 10) : '';
+            x.addEventListener('click', function (e) { e.stopPropagation(); });
+            return [x, el('label', { class: 'flex flex-col text-xs text-muted gap-0.5' }, [label, x])];
+          }
+          var onB = dbox('Ordered from supplier on', i.orderedOn, 'Ordered on', 'data-item-ordered-on');
+          var etaB = dbox('Expected arrival', i.expectedDeliveryDate, 'Expected arrival', 'data-item-eta');
+          var onI = onB[0], etaI = etaB[0];
+          onI.max = todayIso();
+          var ordered = i.procurementStatus === 'ORDERED';
+          var itemRow = el('div', { class: 'flex items-end gap-2 px-3 py-2 border-t border-slate-100 dark:border-slate-800 flex-wrap', 'data-item-proc': i.id }, [
             el('div', { class: 'flex gap-1' }, PROCUREMENT_STATUSES.map(function (s) {
               return el('button', {
                 class: (i.procurementStatus === s[0] ? 'btn-primary' : 'btn-secondary') + ' btn-sm', text: s[1],
-                onclick: function (e) { e.stopPropagation(); patchItem(o.id, i.id, 'procurement', { procurementStatus: s[0] }); }
+                onclick: function (e) { e.stopPropagation(); patchItem(o.id, i.id, 'procurement', s[0] === 'ORDERED' ? { procurementStatus: s[0], orderedOn: onI.value || null } : { procurementStatus: s[0] }); }
               });
             })),
-            etaI,
+            ordered ? onB[1] : null,
+            etaB[1],
             el('button', {
-              class: 'btn-secondary btn-sm', text: 'Set',
-              onclick: function (e) { e.stopPropagation(); patchItem(o.id, i.id, 'eta', { expectedDeliveryDate: etaI.value || null }); }
-            })
+              class: 'btn-secondary btn-sm', text: 'Save dates', 'data-item-dates-save': i.id,
+              onclick: function (e) { e.stopPropagation(); patchItem(o.id, i.id, 'eta', ordered ? { orderedOn: onI.value || null, expectedDeliveryDate: etaI.value || null } : { expectedDeliveryDate: etaI.value || null }); }
+            }),
+            !ordered ? el('span', { class: 'text-xs text-muted', text: 'Press "Ordered" when this product is ordered from the supplier — today is taken as the order date (you can change it).' }) : null
           ]);
           itemRow.addEventListener('click', function (e) { e.stopPropagation(); });
           list.appendChild(itemRow);

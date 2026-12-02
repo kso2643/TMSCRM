@@ -41,7 +41,7 @@ class QuoteMailController
 
     private static function quotation(string $id): array
     {
-        $s = db()->prepare('SELECT q.*, c.companyName, c.contactPerson, c.email AS c_email, u.name AS u_name, u.email AS u_email, u.phone AS u_phone
+        $s = db()->prepare('SELECT q.*, c.companyName, c.contactPerson, c.email AS c_email, u.name AS u_name, u.email AS u_email, u.phone AS u_phone, u.designation AS u_designation
             FROM `Quotation` q LEFT JOIN `Customer` c ON c.id=q.customerId LEFT JOIN `User` u ON u.id=q.userId WHERE q.id=?');
         $s->execute([$id]);
         $q = $s->fetch();
@@ -63,12 +63,12 @@ class QuoteMailController
            . "We thank you for your valuable enquiry given to us for {quotationSubject}\n\n"
            . "Kindly find the attached best final offer for the same.\n\n"
            . "Request you to kindly confirm us your valuable feedback at the earliest.\n\n"
-           . "Please do not hesitate to contact us, in case of any doubts{catalogueLine}"; // no signature (v11.55)
+           . "Please do not hesitate to contact us, in case of any doubts{catalogueLine}\n\n{regards}"; // the sales person's regards (v11.58), no company signature
         $c = "Kind Attn: {attn}\n\nDear Sir,\n\nGreetings From {COMPANY}….!\n\n"
            . "We thank you for your valuable order confirmation given to us for {quotationSubject}\n\n"
            . "Kindly find the attached order confirmation for the same (our offer ref. {quotationNo}).\n\n"
            . "We will process your order at the earliest and keep you informed about the delivery.\n\n"
-           . "Please do not hesitate to contact us, in case of any doubts{catalogueLine}"; // no signature (v11.55)
+           . "Please do not hesitate to contact us, in case of any doubts{catalogueLine}\n\n{regards}";
         $out = [];
         foreach (['TMS', 'APJ'] as $co) $out[$co] = [
             'QUOTATION' => ['subject' => '{quotationSubject}', 'body' => $q],
@@ -107,9 +107,23 @@ class QuoteMailController
             '{subjectLine}' => $q['subject'] ? ' for ' . $q['subject'] : '',
             '{total}' => number_format($total, 2), '{validity}' => (string) ($q['validity'] ?: '30 days'),
             '{signName}' => (string) ($q['signName'] ?: $q['u_name']), '{signDesignation}' => (string) ($q['signDesignation'] ?? ''),
+            '{salesName}' => (string) ($q['u_name'] ?? ''), '{salesPhone}' => (string) ($q['u_phone'] ?? ''),
+            '{salesDesignation}' => (string) ($q['u_designation'] ?? ''), '{salesEmail}' => (string) ($q['u_email'] ?? ''),
+            '{regards}' => self::regards($q, (string) ($p['name'] ?? $co)),
         ];
         if (($v['{signDesignation}'] ?? '') === '') $t = str_replace("{signDesignation}\n", '', $t);
         return trim(preg_replace("/\n{3,}/", "\n\n", strtr($t, $v)));
+    }
+
+    /** "Thanks & Regards," + the sales person who made the quotation: name, designation, mobile, e-mail, company. */
+    private static function regards(array $q, string $company): string
+    {
+        $lines = ['Thanks & Regards,', trim((string) ($q['u_name'] ?? ''))];
+        if (trim((string) ($q['u_designation'] ?? '')) !== '') $lines[] = trim((string) $q['u_designation']);
+        if (trim((string) ($q['u_phone'] ?? '')) !== '') $lines[] = 'Mobile: ' . trim((string) $q['u_phone']);
+        if (trim((string) ($q['u_email'] ?? '')) !== '') $lines[] = 'E-mail: ' . trim((string) $q['u_email']);
+        $lines[] = mb_strtoupper($company);
+        return implode("\n", array_filter($lines, fn($l) => $l !== ''));
     }
 
     private static function catalogues(): array
@@ -130,6 +144,7 @@ class QuoteMailController
         $co = in_array($q['company'], ['TMS', 'APJ'], true) ? $q['company'] : 'TMS';
         $t = self::templates()[$co][$kind];
         $body = str_replace("{catalogueLine}\n", '', str_replace('{catalogueLine}', '', $t['body'])); // attachments are listed when it is sent
+        if (strpos($body, '{regards}') === false && stripos($body, 'regards') === false) $body = rtrim($body) . "\n\n{regards}";   // saved wording from before v11.58
         sendSuccess([
             'draft' => ['quotationId' => $q['id'], 'kind' => $kind, 'company' => $co, 'to' => (string) ($q['c_email'] ?? ''), 'cc' => (string) ($a['email'] ?? ''),
                 'subject' => self::fill($t['subject'], $q), 'body' => self::fill($body, $q), 'attachPdf' => true],
@@ -268,8 +283,9 @@ class QuoteMailController
         $q = self::quotation($m['quotationId']);
         $att = []; $size = 0; $links = []; $catNames = [];
         if ($m['attachPdf']) {
-            $pdf = QuotationController::pdfBytes($q['id']);
-            if ($pdf) { $att[] = [$pdf[0], 'application/pdf', $pdf[1], strlen($pdf[1])]; $size += strlen($pdf[1]); }
+            try { $pdf = QuotationController::pdfBytes($q['id']); } catch (Throwable $e) { $pdf = null; }
+            if (!$pdf || $pdf[1] === '') sendError('The quotation PDF could not be made, so it would be missing from the mail — open the quotation, save it once and try again.', 500);
+            $att[] = [$pdf[0], 'application/pdf', $pdf[1], strlen($pdf[1])]; $size += strlen($pdf[1]);
         }
         if ($m['catalogueIds']) {
             $in = implode(',', array_fill(0, count($m['catalogueIds']), '?'));
@@ -277,7 +293,7 @@ class QuoteMailController
             foreach ($s->fetchAll() as $f) {
                 if ($f['storedName'] === '' && $f['linkUrl']) { $links[] = $f['title'] . ': ' . $f['linkUrl']; continue; }
                 $path = UPLOADS_PATH . '/catalogues/' . basename($f['storedName']);
-                if (!is_file($path)) continue;
+                if (!is_file($path)) sendError('The catalogue "' . $f['title'] . '" file is missing on the server — upload it again on the Catalogues page, or untick it.', 400);
                 $size += filesize($path);
                 if ($size > self::MAX_ATTACH) sendError('The attachments are bigger than 20 MB — pick fewer catalogues.', 400);
                 $ext = strtolower(pathinfo($f['storedName'], PATHINFO_EXTENSION));
@@ -347,6 +363,34 @@ class QuoteMailController
         echo $b; exit;
     }
 
+    // GET /api/quote-mail/:id/eml — the whole mail WITH the attachments as one .eml file. Outlook (desktop) and
+    // Windows Mail open it as a ready draft: To, CC, subject, text and every attachment — press Send.
+    public function eml(string $id): void
+    {
+        $a = authenticate();
+        $m = self::row($id);
+        if (!self::canOpen($a, $m)) sendError('Access denied.', 403);
+        if (!in_array($m['status'], ['APPROVED', 'SENT'], true)) sendError('This mail is not approved yet.', 409);
+        $c = self::compose($m, true);
+        $h = fn($s) => preg_match('/[^\x20-\x7e]/', $s) ? '=?UTF-8?B?' . base64_encode($s) . '?=' : $s;
+        $b = '----=_crm_' . bin2hex(random_bytes(8));
+        $out = "X-Unsent: 1\r\nTo: " . implode(', ', $c['to']) . "\r\n" . ($c['cc'] ? 'Cc: ' . implode(', ', $c['cc']) . "\r\n" : '')
+             . 'Subject: ' . $h($c['subject']) . "\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"$b\"\r\n\r\n"
+             . "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+             . chunk_split(base64_encode(str_replace("\n", "\r\n", $c['body']))) . "\r\n";
+        foreach ($c['files'] as $f) {
+            $n = str_replace('"', '', $f['name']);
+            $out .= "--$b\r\nContent-Type: {$f['mime']}; name=\"" . $h($n) . "\"\r\nContent-Transfer-Encoding: base64\r\n"
+                  . 'Content-Disposition: attachment; filename="' . $h($n) . "\"\r\n\r\n" . chunk_split($f['base64']) . "\r\n";
+        }
+        $out .= "--$b--\r\n";
+        while (ob_get_level()) ob_end_clean();
+        header('Content-Type: message/rfc822');
+        header('Content-Disposition: attachment; filename="' . preg_replace('/[^A-Za-z0-9._-]+/', '-', $m['quotationNumber']) . '-mail.eml"');
+        header('Content-Length: ' . strlen($out));
+        echo $out; exit;
+    }
+
     // POST /api/quote-mail/:id/sent — "I've sent it" from the mail app
     public function markSent(string $id): void
     {
@@ -377,7 +421,7 @@ class QuoteMailController
     {
         $a = authenticate();
         if (!self::isApprover($a)) sendError('Access denied.', 403);
-        sendSuccess(['templates' => self::templates(), 'placeholders' => ['{attn}', '{quotationSubject}', '{COMPANY}', '{customer}', '{company}', '{quotationNo}', '{date}', '{enquiryRef}', '{subjectLine}', '{total}', '{validity}', '{catalogueLine}', '{signName}', '{signDesignation}', '{companyPhone}', '{companyEmail}']]);
+        sendSuccess(['templates' => self::templates(), 'placeholders' => ['{attn}', '{quotationSubject}', '{COMPANY}', '{customer}', '{company}', '{quotationNo}', '{date}', '{enquiryRef}', '{subjectLine}', '{total}', '{validity}', '{catalogueLine}', '{signName}', '{signDesignation}', '{companyPhone}', '{companyEmail}', '{regards}', '{salesName}', '{salesPhone}', '{salesDesignation}', '{salesEmail}']]);
     }
 
     public function saveTemplate(): void

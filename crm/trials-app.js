@@ -572,7 +572,12 @@
                 t.company = v; if (current && current.sheet) current.sheet.setBrand(v);
               }).catch(function (e) { sel.value = t.company || 'TMS'; alert(e.message); }).then(function () { sel.disabled = false; });
             }) : el('span', { class: 'badge badge-gray', text: t.company || 'TMS' }),
-            el('span', { class: 'badge ' + STATUS[t.status].badge, text: STATUS[t.status].label })
+            el('span', { class: 'badge ' + STATUS[t.status].badge, text: STATUS[t.status].label }),
+            isSuper() ? el('button', { class: 'btn-secondary btn-sm', id: 'trl-delete', style: 'color:#b91c1c', text: '🗑 Delete trial', onclick: function (e) {   // Super Admin
+              if (!confirm('Delete trial ' + t.trialNo + '? This cannot be undone.')) return;
+              e.target.disabled = true;
+              api('DELETE', '/trials/' + encodeURIComponent(t.id)).then(function () { location.href = '/trials/'; }).catch(function (er) { e.target.disabled = false; alert(er.message); });
+            } }) : null
           ])
         ]),
         flashMsg ? el('div', { class: 'trl-banner trl-ok', text: flashMsg }) : null,

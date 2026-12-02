@@ -341,6 +341,14 @@
           api('DELETE', '/leaves/' + r.id).then(function () { toast('Request withdrawn'); load(); }).catch(function (e) { toast(e.message, 'err'); wd.disabled = false; });
         };
         acts.appendChild(wd);
+      } else if (me().role === 'SUPER_ADMIN') {   // Super Admin: delete any leave / permission (approved or rejected too)
+        var del = el('button', { class: 'lv-btn sm red', 'data-leave-del': r.id, title: 'Delete (Super Admin)', text: '🗑 Delete' });
+        del.onclick = function () {
+          if (!confirm('Delete this ' + (LABEL[r.leaveType] || 'leave').toLowerCase() + ' of ' + ((r.user && r.user.name) || 'this employee') + ' (' + dmy(r.fromDate) + ')? This cannot be undone.')) return;
+          del.disabled = true;
+          api('DELETE', '/leaves/' + r.id).then(function (j) { toast(j.message || 'Deleted'); load(); }).catch(function (e) { toast(e.message, 'err'); del.disabled = false; });
+        };
+        acts.appendChild(del);
       }
       var statusTd = el('td', {}, [badge(r.status),
         r.approvedBy ? el('div', { class: 'sub', text: 'by ' + r.approvedBy.name }) : null,

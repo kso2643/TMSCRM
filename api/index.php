@@ -78,6 +78,8 @@ require __DIR__ . '/controllers/AuthController.php';
 require __DIR__ . '/controllers/UserController.php';
 require __DIR__ . '/controllers/HrController.php';
 require __DIR__ . '/controllers/BulkImportController.php';
+require __DIR__ . '/controllers/SuperDeleteController.php';
+require __DIR__ . '/controllers/FundPlanController.php';
 require __DIR__ . '/controllers/QuoteMailController.php';
 require_once __DIR__ . '/includes/Mailer.php';
 require __DIR__ . '/controllers/CustomerController.php';
@@ -285,6 +287,7 @@ try {
             $method === 'POST'  && $c1 === ''                           => $ctrl->create(),
             $method === 'GET'   && $c1 !== '' && $c2 === ''             => $ctrl->show($c1),
             $method === 'PUT'   && $c1 !== '' && $c2 === ''             => $ctrl->update($c1),
+            $method === 'DELETE' && $c1 !== '' && $c2 === ''            => (new SuperDeleteController())->meeting($c1),
             $method === 'POST'  && $c2 === 'checkin'                    => $ctrl->checkIn($c1),
             $method === 'PATCH' && $c2 === 'timer'                      => $ctrl->timer($c1),
             $method === 'GET'    && $c2 === 'attachments' && $c3 === ''  => (new MeetingAttachmentController())->index($c1),
@@ -369,6 +372,7 @@ try {
             $method === 'GET'   && $c1 === 'export'                       => $exp->exportFuelExpense(),
             $method === 'GET'   && $c1 === ''                             => $ctrl->index(),
             $method === 'PATCH' && $c1 !== '' && $c2 === ''               => $ctrl->update($c1),
+            $method === 'DELETE'&& $c1 !== '' && $c2 === ''               => (new SuperDeleteController())->fuel($c1),
             $method === 'GET'   && $c1 !== '' && $c2 === 'bills' && $c3 === '' => $ctrl->bills($c1),
             $method === 'POST'  && $c1 !== '' && $c2 === 'bills' && $c3 === '' => $ctrl->addBill($c1),
             $method === 'GET'   && $c1 !== '' && $c2 === 'bills' && $c3 !== '' => $ctrl->billFile($c1, $c3),
@@ -570,6 +574,8 @@ try {
         match (true) {
             $method === 'GET'    && $c1 === ''                  => $ctrl->index(),
             $method === 'GET'    && $c1 === 'next-no'           => $ctrl->nextNo(),
+            $method === 'GET'    && $c1 === 'suffixes'          => $ctrl->getSuffixes(),
+            $method === 'PUT'    && $c1 === 'suffixes'          => $ctrl->saveSuffixes(),
             $method === 'POST'   && $c1 === 'read-pdf'          => $ctrl->readPdf(),
             $method === 'POST'   && $c1 === ''                  => $ctrl->create(),
             $method === 'GET'    && $c1 !== '' && $c2 === 'pdf' => $ctrl->pdf($c1),
@@ -678,6 +684,7 @@ try {
             $method === 'GET'    && $c1 === 'report'                             => $ctrl->report(),
             $method === 'POST'   && $c1 === ''                                   => $ctrl->create(),
             $method === 'PUT'    && $c1 === 'settings'                           => $ctrl->saveSettings(),
+            $method === 'DELETE' && $c1 === 'categories'                         => $ctrl->removeCategory(),
             $method === 'PUT'    && $c1 !== '' && $c2 === ''                     => $ctrl->update($c1),
             $method === 'DELETE' && $c1 !== '' && $c2 === ''                     => $ctrl->delete($c1),
             $method === 'POST'   && $c1 !== '' && $c2 === 'bills' && $c3 === ''  => $ctrl->addBill($c1),
@@ -722,11 +729,26 @@ try {
             default => sendError('Route not found', 404),
         };
     }
+    elseif ($c0 === 'fund-plan') {
+        $ctrl = new FundPlanController();
+        match (true) {
+            $method === 'GET'    && $c1 === ''                         => $ctrl->index(),
+            $method === 'GET'    && $c1 === 'export'                   => $ctrl->export(),
+            $method === 'PUT'    && $c1 === 'opening'                  => $ctrl->saveOpening(),
+            $method === 'POST'   && $c1 === ''                         => $ctrl->create(),
+            $method === 'PUT'    && $c1 !== '' && $c2 === ''           => $ctrl->update($c1),
+            $method === 'PATCH'  && $c1 !== '' && $c2 === 'status'     => $ctrl->setStatus($c1),
+            $method === 'POST'   && $c1 !== '' && $c2 === 'next-month' => $ctrl->nextMonth($c1),
+            $method === 'DELETE' && $c1 !== '' && $c2 === ''           => $ctrl->delete($c1),
+            default => sendError('Route not found', 404),
+        };
+    }
     elseif ($c0 === 'md-desk') {
         $ctrl = new MdDeskController();
         match (true) {
             $method === 'GET'    && $c1 === ''                    => $ctrl->index(),
             $method === 'GET'    && $c1 === 'recipients'          => $ctrl->recipients(),
+            $method === 'GET'    && $c1 === 'brands'              => $ctrl->brands(),
             $method === 'GET'    && $c1 === 'by-no' && $c2 !== ''  => $ctrl->byNumber($c2),
             $method === 'GET'    && $c1 === 'quotations' && $c2 === '' => $ctrl->quotations(),
             $method === 'GET'    && $c1 === 'quotations' && $c2 !== '' => $ctrl->quotationItems($c2),
@@ -990,6 +1012,7 @@ try {
             $method === 'POST' && $c1 !== '' && $c2 === 'reject'        => $ctrl->reject($c1),
             $method === 'GET'  && $c1 !== '' && $c2 === 'compose'       => $ctrl->composeMail($c1),
             $method === 'GET'  && $c1 !== '' && $c2 === 'file' && $c3 !== '' => $ctrl->file($c1, $c3),
+            $method === 'GET'  && $c1 !== '' && $c2 === 'eml'           => $ctrl->eml($c1),
             $method === 'POST' && $c1 !== '' && $c2 === 'sent'          => $ctrl->markSent($c1),
             default => sendError("Route /api/quote-mail/$c1 not found", 404),
         };

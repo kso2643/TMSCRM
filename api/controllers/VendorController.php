@@ -83,7 +83,7 @@ $tail"],
     private function guard(): array
     {
         $auth = authenticate();
-        if (!is_admin_tier($auth['role'])) sendError('Vendors are for Manager / Admin / Super Admin.', 403);
+        if (!is_admin_tier($auth['role']) && $auth['role'] !== 'ACCOUNTS') sendError('Vendors are for Manager / Admin / Accounts / Super Admin.', 403);
         return $auth;
     }
     private static function num($v): ?float

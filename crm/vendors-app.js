@@ -651,7 +651,7 @@
 
   function mountPage(content) {
     injectCss();
-    if (['SUPER_ADMIN', 'ADMIN', 'MANAGER'].indexOf(me().role) === -1) {
+    if (['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'ACCOUNTS'].indexOf(me().role) === -1) {
       content.appendChild(el('div', { class: 'vd-card', style: 'max-width:600px;margin:2rem auto' }, [el('div', { class: 'vd-empty', text: 'Vendors are for Manager / Admin / Super Admin.' })]));
       return;
     }

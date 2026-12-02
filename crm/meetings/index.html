@@ -351,7 +351,7 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
 .today-fixed{padding:.55rem .75rem;border:1px solid #cbd5e1;border-radius:.5rem;background:#f1f5f9;color:#0f172a;font-weight:600;font-size:.9rem}
 .dark .today-fixed{background:#1e293b;border-color:#334155;color:#e2e8f0}
 </style>
-<script src="/fuel-expense-app.js?v=20261120a" defer></script><script src="/attendance-all-app.js?v=20261120a" defer></script><script src="/appointments-reminder-app.js?v=20261120a" defer></script><script src="/crm-global.js?v=20261120a" defer></script><link rel="stylesheet" href="/motion.css?v=20261120a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script></head>
+<script src="/fuel-expense-app.js?v=20261202a" defer></script><script src="/attendance-all-app.js?v=20261202a" defer></script><script src="/appointments-reminder-app.js?v=20261202a" defer></script><script src="/crm-global.js?v=20261202a" defer></script><link rel="stylesheet" href="/motion.css?v=20261202a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script></head>
 <body>
 
 <div id="auth-gate" class="state-block" style="max-width:420px;margin:80px auto;">
@@ -839,10 +839,19 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
       "</div>" +
       '<div id="drawer-feedback"></div>' +
       '<div class="drawer-footer">' +
+        ((getStoredUser() || {}).role === "SUPER_ADMIN" ? '<button class="btn-secondary" id="drawer-delete" style="color:#b91c1c;border-color:#fca5a5;margin-right:auto">🗑 Delete visit</button>' : "") +
         '<button class="btn-secondary" id="drawer-cancel">Cancel</button>' +
         '<button class="btn-primary" id="drawer-save">Save changes</button>' +
       "</div>";
 
+    var delBtn = document.getElementById("drawer-delete");
+    if (delBtn) delBtn.addEventListener("click", function () {   // Super Admin only
+      if (!confirm("Delete this visit to " + (customer.companyName || "the customer") + " on " + fmtDate(m.meetingDate) + "? Its photos and voice notes are deleted too. This cannot be undone.")) return;
+      delBtn.disabled = true;
+      apiFetch("/meetings/" + encodeURIComponent(m.id), { method: "DELETE" }).then(function () {
+        closeDrawer(); fetchList();
+      }).catch(function (e) { delBtn.disabled = false; alert(e.message || "Could not delete"); });
+    });
     var statusSel = document.getElementById("edit-status");
     VALID_STATUSES.forEach(function (s) {
       var o = document.createElement("option"); o.value = s; o.textContent = humanize(s);

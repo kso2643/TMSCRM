@@ -222,6 +222,8 @@ class OrderController
                     'suppliedAt'  => 'DATETIME NULL',
                     'procurementStatus'    => "VARCHAR(20) NOT NULL DEFAULT 'NOT_ORDERED'",
                     'expectedDeliveryDate' => 'DATE NULL',
+                    // the day WE ordered this line from our supplier (each product has its own)
+                    'orderedOn'   => 'DATE NULL',
                     'createdAt'   => 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
                     // quantity supplied so far (partial supply); NULL on old lines = all or nothing by "supplied"
                     'suppliedQty' => 'DECIMAL(14,2) NULL',
@@ -343,6 +345,7 @@ class OrderController
                 'suppliedQty' => self::suppliedQty($i), 'pendingQty' => max(0, round((float) $i['quantity'] - self::suppliedQty($i), 2)),
                 'stock' => $i['_stock'] ?? null,
                 'procurementStatus' => $i['procurementStatus'], 'expectedDeliveryDate' => $i['expectedDeliveryDate'],
+                'orderedOn' => $i['orderedOn'] ?? null,
                 'reviewStatus' => $i['reviewStatus'] ?? null,
             ], $items) : null,
             'invoices'           => $items !== null ? $this->invoicesOf($row['id']) : null,
@@ -648,14 +651,15 @@ class OrderController
             $prev[$old['productId']] = [
                 'supplied' => $old['supplied'], 'suppliedAt' => $old['suppliedAt'], 'suppliedQty' => $old['suppliedQty'] ?? null,
                 'procurementStatus' => $old['procurementStatus'], 'expectedDeliveryDate' => $old['expectedDeliveryDate'],
+                'orderedOn' => $old['orderedOn'] ?? null,
             ];
         }
 
         db()->prepare('DELETE FROM `CustomerOrderItem` WHERE orderId=?')->execute([$orderId]);
         $ins = db()->prepare(
             'INSERT INTO `CustomerOrderItem`
-                (id,orderId,productId,itemCode,productName,unit,category,brand,quantity,supplied,suppliedAt,procurementStatus,expectedDeliveryDate,createdAt,suppliedQty,unitPrice)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                (id,orderId,productId,itemCode,productName,unit,category,brand,quantity,supplied,suppliedAt,procurementStatus,expectedDeliveryDate,createdAt,suppliedQty,unitPrice,orderedOn)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         );
         // typed-in items: an item code that is already in Products is linked at once; anything new waits for a
         // Manager / Admin / Super Admin to confirm the code before it goes into Products and Stock
@@ -683,6 +687,7 @@ class OrderController
                 // a partly supplied line keeps what was already sent (never more than the new quantity)
                 $carry && !$carry['supplied'] && $carry['suppliedQty'] !== null ? min((float) $carry['suppliedQty'], (float) $it['quantity']) : null,
                 $it['unitPrice'] ?? null,
+                $carry ? $carry['orderedOn'] : null,
             ]);
         }
         if (in_array(true, array_map(fn($x) => $x['reviewStatus'] === 'PENDING', $items), true))
@@ -1284,10 +1289,12 @@ class OrderController
         }
 
         if ($status === 'NOT_ORDERED') {
-            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=?,expectedDeliveryDate=NULL WHERE id=?')
+            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=?,expectedDeliveryDate=NULL,orderedOn=NULL WHERE id=?')
                 ->execute([$status, $itemId]);
         } else {
-            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=? WHERE id=?')->execute([$status, $itemId]);
+            // "Ordered" — the day it was ordered from the supplier (today unless a date is given; kept if already set)
+            $on = !empty($b['orderedOn']) ? to_date_only($b['orderedOn']) : null;
+            db()->prepare('UPDATE `CustomerOrderItem` SET procurementStatus=?, orderedOn=COALESCE(?, orderedOn, ?) WHERE id=?')->execute([$status, $on, date('Y-m-d'), $itemId]);
         }
 
         $this->rollUpProcurement($orderId);
@@ -1316,13 +1323,21 @@ class OrderController
         $this->findItem($orderId, $itemId);
 
         $b = request_body();
-        if (!array_key_exists('expectedDeliveryDate', $b)) sendError('expectedDeliveryDate is required.', 400);
-        $raw = $b['expectedDeliveryDate'];
-        $eta = ($raw === null || $raw === '') ? null : to_date_only($raw);
+        if (!array_key_exists('expectedDeliveryDate', $b) && !array_key_exists('orderedOn', $b)) sendError('expectedDeliveryDate is required.', 400);
+        $item = $this->findItem($orderId, $itemId);
+        $eta = $item['expectedDeliveryDate']; $on = $item['orderedOn'] ?? null;
+        if (array_key_exists('expectedDeliveryDate', $b)) { $raw = $b['expectedDeliveryDate']; $eta = ($raw === null || $raw === '') ? null : to_date_only($raw); }
+        if (array_key_exists('orderedOn', $b)) {
+            $raw = $b['orderedOn']; $on = ($raw === null || $raw === '') ? null : to_date_only($raw);
+            if ($on && $on > date('Y-m-d')) sendError('"Ordered on" cannot be a future date.', 400);
+        }
+        if ($on && $eta && $eta < $on) sendError('Expected arrival cannot be before the day it was ordered.', 400);
+        // giving an "ordered on" date marks the line Ordered
+        $st = $on ? 'ORDERED' : $item['procurementStatus'];
+        db()->prepare('UPDATE `CustomerOrderItem` SET expectedDeliveryDate=?, orderedOn=?, procurementStatus=? WHERE id=?')->execute([$eta, $on, $st, $itemId]);
+        if ($st !== $item['procurementStatus']) $this->rollUpProcurement($orderId);
 
-        db()->prepare('UPDATE `CustomerOrderItem` SET expectedDeliveryDate=? WHERE id=?')->execute([$eta, $itemId]);
-
-        log_activity($auth['id'], 'ORDER_ITEM_ETA_UPDATED', 'CustomerOrder', $orderId, ['itemId' => $itemId, 'expectedDeliveryDate' => $eta]);
+        log_activity($auth['id'], 'ORDER_ITEM_ETA_UPDATED', 'CustomerOrder', $orderId, ['itemId' => $itemId, 'expectedDeliveryDate' => $eta, 'orderedOn' => $on]);
         $this->show($orderId);
     }
 

@@ -117,6 +117,26 @@
 
   // ── list ─────────────────────────────────────────────────────────────
   /** Renders the PO list into box. opts: { vendorId, compact, onOpen(id|null, prefill) } */
+  // PO number ending by who raises it — TMS/PO/2026/0024/CEO (Super Admin), /ADM (Admin, Manager), /ACC (Accounts)
+  function suffixBox(host) {
+    if (!host.hidden) { host.hidden = true; return; }
+    host.hidden = false; clear(host).appendChild(el('div', { class: 'sub', text: 'Loading…' }));
+    api('GET', '/purchase-orders/suffixes').then(function (j) {
+      var s = j.data.suffixes, ins = {};
+      var rows = [['SUPER_ADMIN', 'CEO / Super Admin'], ['ADMIN', 'Admin'], ['MANAGER', 'Manager'], ['ACCOUNTS', 'Accounts']].map(function (r) {
+        ins[r[0]] = el('input', { 'data-po-suffix': r[0], value: s[r[0]] || '', maxlength: '6', style: 'width:6rem;text-transform:uppercase' });
+        return el('label', { style: 'display:inline-flex;flex-direction:column;gap:2px;margin-right:12px;font-size:12px' }, [r[1], ins[r[0]]]);
+      });
+      var save = el('button', { class: 'vd-btn sm pri', type: 'button', id: 'po-suffix-save', text: 'Save endings', onclick: function () {
+        var b = {}; Object.keys(ins).forEach(function (k) { b[k] = ins[k].value.trim(); });
+        api('PUT', '/purchase-orders/suffixes', { suffixes: b }).then(function (r) { toast(r.message); host.hidden = true; }).catch(function (e) { toast(e.message, 'err'); });
+      } });
+      clear(host).appendChild(el('div', { style: 'border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin:8px 0;background:#f8fafc' }, [
+        el('div', { style: 'font-weight:600;margin-bottom:6px', text: 'PO number ending — shows who raised the PO' }),
+        el('div', { class: 'sub', style: 'margin-bottom:8px', text: 'One running number for everybody; only the ending changes, e.g. TMS/PO/' + new Date().getFullYear() + '/0024/' + (s.SUPER_ADMIN || 'CEO') + '. Applies to new POs.' }),
+        el('div', { style: 'display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px' }, rows.concat([save]))]));
+    }).catch(function (e) { clear(host).appendChild(el('div', { class: 'sub', text: e.message })); });
+  }
   function renderList(box, opts) {
     css(); opts = opts || {};
     clear(box);
@@ -139,7 +159,10 @@
     var list = el('div', { id: 'po-list' });
     if (!opts.compact) {
       box.appendChild(el('h2', {}, [el('span', { text: 'Purchase orders' }), el('span', {}, [up, ' ',
+        me().role === 'SUPER_ADMIN' ? el('button', { class: 'vd-btn sm', type: 'button', id: 'po-suffix-btn', text: '⚙ PO no. endings', onclick: function () { suffixBox(sfx); } }) : null, ' ',
         el('button', { class: 'vd-btn sm pri', type: 'button', id: 'po-new', text: '+ New purchase order', onclick: function () { opts.onOpen(null, opts.vendorId ? { vendorId: opts.vendorId } : null); } })])]));
+      var sfx = el('div', { id: 'po-suffix-box', hidden: true });
+      box.appendChild(sfx);
       box.appendChild(el('div', { class: 'vd-bar' }, [q, co, stSel, file]));
     } else box.appendChild(file);
     box.appendChild(list);
