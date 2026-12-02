@@ -242,10 +242,10 @@ class SupplierQuoteController
                 try { $quote->execute([$r['id'], $k]); $q = $quote->fetch() ?: null; } catch (PDOException $e) {}
                 // the supplier's own rate and discount when we have them; otherwise the supplier price saved on the item
                 $rate = $q && $q['price'] !== null ? (float) $q['price'] : ($r['supplierPrice'] !== null ? (float) $r['supplierPrice'] : null);
-                $disc = $q && $q['price'] !== null && $q['discount'] !== null ? (float) $q['discount'] : null;
+                $disc = $q && $q['price'] !== null && $q['discount'] !== null ? (float) $q['discount'] : (!($q && $q['price'] !== null) && isset($r['supplierDiscount']) && $r['supplierDiscount'] !== null ? (float) $r['supplierDiscount'] : null);
                 if ($q && $q['receivedAt'] && (!$qdate || $q['receivedAt'] > $qdate)) $qdate = $q['receivedAt'];
                 $items[] = ['itemCode' => $r['itemCode'], 'description' => $r['productName'], 'brand' => $r['brand'], 'quantity' => $r['quantity'] !== null && (float) $r['quantity'] > 0 ? (float) $r['quantity'] : 1,
-                            'unit' => $r['unit'] ?: 'Nos', 'unitPrice' => $rate, 'discount' => $disc, 'delivery' => ($q['leadTime'] ?? null) ?: $r['approvedLeadTime'], 'customerName' => $r['companyName']];
+                            'unit' => $r['unit'] ?: 'Nos', 'unitPrice' => $rate, 'discount' => $disc, 'delivery' => ($q['leadTime'] ?? null) ?: (($r['supplierLeadTime'] ?? null) ?: $r['approvedLeadTime']), 'customerName' => $r['companyName']];
             }
             $first = $list[0];
             $po = $poCtrl->createRecord([

@@ -708,7 +708,7 @@
           ansCell.appendChild(badge(it.status));
           if (it.status === 'APPROVED') ansCell.appendChild(el('div', { style: 'margin-top:.25rem;font-weight:600', text: money(it.approvedPrice) + (it.approvedDiscount != null ? ' · ' + it.approvedDiscount + '% disc' : '') }));
           if (it.status === 'APPROVED' && it.approvedLeadTime) ansCell.appendChild(el('div', { class: 'pr-meta', text: 'Lead time ' + it.approvedLeadTime }));
-          if (it.status === 'APPROVED' && it.supplierName) ansCell.appendChild(el('div', { class: 'pr-meta', 'data-approved-supplier': it.id, text: '🏭 ' + it.supplierName + (it.supplierPrice != null ? ' · cost ' + money(it.supplierPrice) : '') }));
+          if (it.status === 'APPROVED' && it.supplierName) ansCell.appendChild(el('div', { class: 'pr-meta', 'data-approved-supplier': it.id, text: '🏭 ' + it.supplierName + (it.supplierPrice != null ? ' · cost ' + money(it.supplierPrice) : '') + (it.supplierDiscount != null ? ' − ' + it.supplierDiscount + '% = ' + money(it.supplierNet) : '') + (it.supplierLeadTime ? ' · ⏱ ' + it.supplierLeadTime : '') }));
           if (it.responseNote) ansCell.appendChild(el('div', { class: 'pr-meta', text: it.responseNote }));
           if (it.respondedBy) ansCell.appendChild(el('div', { class: 'pr-meta', text: 'by ' + it.respondedBy.name }));
           if (b.requestedBy.id === me().id && !b.legacy) ansCell.appendChild(reviseBox(it));
@@ -720,12 +720,24 @@
               ? { status: '', approvedPrice: it.proposal.price != null ? it.proposal.price : '', approvedDiscount: it.proposal.discount != null ? it.proposal.discount : '', approvedLeadTime: it.proposal.leadTime || '', responseNote: it.proposal.note || '' }
               : { status: '', approvedPrice: it.requestedPrice != null ? it.requestedPrice : (it.listPrice != null ? it.listPrice : ''), approvedDiscount: it.discount != null ? it.discount : '', approvedLeadTime: it.leadTime || '', responseNote: '' }));
           if (d.supplierName == null) { d.supplierName = it.supplierName || ''; d.supplierPrice = it.supplierPrice != null ? it.supplierPrice : ''; }
+          if (d.supplierDiscount == null) { d.supplierDiscount = it.supplierDiscount != null ? it.supplierDiscount : ''; d.supplierLeadTime = it.supplierLeadTime || ''; }
           function touch() { d.touched = true; drawActions(); }
           var supIn = el('input', { class: 'pr-in full', placeholder: 'Supplier *', 'aria-label': 'Supplier for ' + it.productName, value: d.supplierName, list: 'pr-sups-' + it.id, autocomplete: 'off', 'data-sup-name': it.id });
           var supDl = el('datalist', { id: 'pr-sups-' + it.id });
           var supPr = el('input', { class: 'pr-in', type: 'number', step: 'any', min: '0', placeholder: 'Supplier price ₹', 'aria-label': 'Supplier price for ' + it.productName, value: d.supplierPrice, 'data-sup-price': it.id });
           supIn.addEventListener('input', function () { d.supplierName = supIn.value; touch(); });
-          supPr.addEventListener('input', function () { d.supplierPrice = supPr.value; touch(); });
+          supPr.addEventListener('input', function () { d.supplierPrice = supPr.value; touch(); supNetShow(); });
+          // v11.59: the supplier's discount and lead time
+          var supDi = el('input', { class: 'pr-in', type: 'number', step: 'any', min: '0', max: '100', placeholder: 'Supplier disc %', 'aria-label': 'Supplier discount for ' + it.productName, value: d.supplierDiscount, 'data-sup-disc': it.id });
+          var supLt = el('input', { class: 'pr-in', placeholder: 'Supplier lead time', 'aria-label': 'Supplier lead time for ' + it.productName, value: d.supplierLeadTime, 'data-sup-lead': it.id });
+          var supNet = el('div', { class: 'pr-meta full', 'data-sup-net': it.id });
+          function supNetShow() {
+            var p = parseFloat(d.supplierPrice), q = parseFloat(d.supplierDiscount) || 0;
+            supNet.textContent = isNaN(p) ? '' : 'Supplier net: ' + money(Math.round(p * (1 - q / 100) * 100) / 100) + (d.supplierLeadTime ? ' · ' + d.supplierLeadTime : '');
+          }
+          supDi.addEventListener('input', function () { d.supplierDiscount = supDi.value; touch(); supNetShow(); });
+          supLt.addEventListener('input', function () { d.supplierLeadTime = supLt.value; touch(); supNetShow(); });
+          supNetShow();
           var seg = el('div', { class: 'pr-seg full' });
           var price = el('input', { class: 'pr-in', type: 'number', step: 'any', min: '0', placeholder: 'Price ₹', 'aria-label': 'Approved price for ' + it.productName, value: d.approvedPrice });
           var disc = el('input', { class: 'pr-in', type: 'number', step: 'any', min: '0', max: '100', placeholder: 'Disc %', 'aria-label': 'Approved discount for ' + it.productName, value: d.approvedDiscount });
@@ -764,9 +776,9 @@
           });
           var prop = it.proposal ? el('div', { class: 'pr-prop', 'data-proposal': it.id }, [
             el('b', { text: canApprove ? '⏳ For your approval' : '⏳ Waiting for Super Admin approval' }),
-            el('div', { text: '🏭 ' + (it.supplierName || '—') + (it.supplierPrice != null ? ' · cost ' + money(it.supplierPrice) : '') + ' → our price ' + money(it.proposal.price) + (it.proposal.discount != null ? ' · ' + it.proposal.discount + '% disc' : '') + (it.proposal.leadTime ? ' · ' + it.proposal.leadTime : '') }),
+            el('div', { text: '🏭 ' + (it.supplierName || '—') + (it.supplierPrice != null ? ' · cost ' + money(it.supplierPrice) : '') + (it.supplierDiscount != null ? ' − ' + it.supplierDiscount + '% = ' + money(it.supplierNet) : '') + (it.supplierLeadTime ? ' · ⏱ ' + it.supplierLeadTime : '') + ' → our price ' + money(it.proposal.price) + (it.proposal.discount != null ? ' · ' + it.proposal.discount + '% disc' : '') + (it.proposal.leadTime ? ' · ' + it.proposal.leadTime : '') }),
             el('div', { style: 'opacity:.8', text: 'by ' + ((it.proposal.by && it.proposal.by.name) || '—') + ' · ' + when(it.proposal.at) + (it.proposal.note ? ' · “' + it.proposal.note + '”' : '') })]) : null;
-          ansCell.appendChild(el('div', { class: 'pr-ans' }, [prop, canApprove ? seg : null, el('div', { class: 'lbl', text: 'Supplier' }), supIn, supDl, supPr,
+          ansCell.appendChild(el('div', { class: 'pr-ans' }, [prop, canApprove ? seg : null, el('div', { class: 'lbl', text: 'Supplier' }), supIn, supDl, supPr, supDi, supLt, supNet,
             el('div', { class: 'lbl', text: 'Price to the customer' }), price, disc, lead, code, codesDl, codeInfo, note,
             editing[it.id] ? el('button', { class: 'pr-btn sm full', type: 'button', text: 'Cancel edit', onclick: function () { delete editing[it.id]; delete drafts[it.id]; fillBody(); } }) : null]));
           ansCell.appendChild(el('div', { class: 'pr-meta pr-sup-hint', 'data-sup-hint': it.id }));
@@ -821,7 +833,7 @@
           var save2 = el('button', { class: 'pr-btn grn', type: 'button', id: 'pr-propose', 'data-propose': b.id, disabled: !ready.length,
             text: ready.length ? 'Save ' + ready.length + ' item' + (ready.length === 1 ? '' : 's') + ' for Super Admin approval' : 'Fill the supplier and price to save' });
           save2.addEventListener('click', function () {
-            var items = ready.map(function (it) { var d = drafts[it.id]; return { id: it.id, supplierName: (d.supplierName || '').trim(), supplierPrice: d.supplierPrice, proposedPrice: d.approvedPrice, proposedDiscount: d.approvedDiscount, proposedLeadTime: d.approvedLeadTime, proposedNote: d.responseNote }; });
+            var items = ready.map(function (it) { var d = drafts[it.id]; return { id: it.id, supplierName: (d.supplierName || '').trim(), supplierPrice: d.supplierPrice, supplierDiscount: d.supplierDiscount, supplierLeadTime: d.supplierLeadTime, proposedPrice: d.approvedPrice, proposedDiscount: d.approvedDiscount, proposedLeadTime: d.approvedLeadTime, proposedNote: d.responseNote }; });
             save2.disabled = true; save2.textContent = 'Saving…';
             api('PATCH', '/price-requests/batch/' + encodeURIComponent(b.id) + '/propose', { items: items }).then(function (r) {
               toast(r.message); delete state.drafts[b.id]; reload();
@@ -843,7 +855,7 @@
         var save = el('button', { class: 'pr-btn grn', type: 'button', text: chosen ? 'Save ' + chosen + ' answer' + (chosen === 1 ? '' : 's') : 'Choose Approve or Reject', disabled: !chosen });
         save.addEventListener('click', function () {
           var items = Object.keys(drafts).filter(function (k) { return drafts[k].status; }).map(function (k) {
-            var d = drafts[k]; return { id: k, status: d.status, approvedPrice: d.approvedPrice, approvedDiscount: d.approvedDiscount, approvedLeadTime: d.approvedLeadTime, responseNote: d.responseNote, correctedCode: d.correctedCode || '', supplierName: (d.supplierName || '').trim(), supplierPrice: d.supplierPrice };
+            var d = drafts[k]; return { id: k, status: d.status, approvedPrice: d.approvedPrice, approvedDiscount: d.approvedDiscount, approvedLeadTime: d.approvedLeadTime, responseNote: d.responseNote, correctedCode: d.correctedCode || '', supplierName: (d.supplierName || '').trim(), supplierPrice: d.supplierPrice, supplierDiscount: d.supplierDiscount, supplierLeadTime: d.supplierLeadTime };
           });
           save.disabled = true; save.textContent = 'Saving…';
           api('PATCH', '/price-requests/batch/' + encodeURIComponent(b.id) + '/respond', { items: items }).then(function (r) {
@@ -886,7 +898,7 @@
       var g = groups[k], cost = 0, sell = 0, pos = {};
       g.items.forEach(function (it) {
         var q = it.quantity != null ? Number(it.quantity) : 1;
-        if (it.supplierPrice != null) cost += it.supplierPrice * q;
+        if (it.supplierPrice != null) cost += (it.supplierNet != null ? it.supplierNet : it.supplierPrice) * q;   // after the supplier's discount
         if (it.approvedPrice != null) sell += it.approvedPrice * (1 - (it.approvedDiscount || 0) / 100) * q;
         if (it.po) pos[it.po.id] = it.po;
       });
@@ -956,7 +968,10 @@
           if (!d) return null;
           return el('span', { style: 'display:inline-flex;gap:.3rem;flex-wrap:wrap' }, [
             el('button', { class: 'pr-btn sm', type: 'button', 'data-use-supplier': q.id, title: 'Put this supplier and price in the answer', text: 'Use this supplier', onclick: function () {
-              d.supplierName = q.vendorName; d.supplierPrice = q.netPrice != null ? q.netPrice : (q.price != null ? q.price : ''); if (q.leadTime) d.approvedLeadTime = q.leadTime;
+              d.supplierName = q.vendorName;
+              // the supplier's list price + discount (net shown below); lead time from their quote
+              if (q.price != null) { d.supplierPrice = q.price; d.supplierDiscount = q.discount != null ? q.discount : ''; } else { d.supplierPrice = q.netPrice != null ? q.netPrice : ''; d.supplierDiscount = ''; }
+              if (q.leadTime) { d.approvedLeadTime = q.leadTime; d.supplierLeadTime = q.leadTime; }
               if (q.customerPrice != null) d.approvedPrice = q.customerPrice;   // supplier price = cost, customer price = our price
               d.touched = true; redraw(); toast(q.vendorName + ' filled in' + (q.customerPrice != null ? ' with the customer price' : ' — enter our price') + ' — save');
             } }),

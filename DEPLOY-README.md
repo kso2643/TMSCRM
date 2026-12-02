@@ -1,3 +1,38 @@
+# Update — 2 Dec (second): quotation number follows TMS / APJ, units (Ltr, Kg…), supplier discount + lead time, live tracking pins spread out, new logo-based look, organization chart
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current).
+
+1. **Quotations**
+   - **TMS ↔ APJ switch — the number follows.** Switching the company on a quotation you are typing now gives the other company's next number. Before, an APJ/2026/0057-RK number stayed on a TMS quotation.
+   - The same happens when a saved quotation is moved to the other company. The engineer's initials stay.
+   - **Unit next to MOQ / Qty**: Pcs, Nos, Set, Box, Pkt, Pair, **Ltr**, ml, Kg, g, Mtr, Roll (oil → Ltr).
+   - The unit is saved with the item and shows in the preview, the downloaded PDF and the PDF attached to mails (e.g. "20 Ltr"). Plain pieces look as before.
+2. **Price requests — supplier discount % and supplier lead time** next to the supplier price, in each item's answer.
+   - The supplier's net price is shown (e.g. ₹1,200 − 10% = ₹1,080).
+   - "Use this supplier" fills them from the supplier's quote.
+   - They show on the approval line and go into the purchase order: rate, discount, delivery.
+   - Engineers don't see them.
+3. **Live tracking — people at the same place.** When several people are at one spot (e.g. 12 punched in at the office) their pins used to sit on top of each other: one pin showed for 12 people.
+   - Now they spread in a ring around the spot, joined to it by thin lines, each with the person's first name.
+   - A red **12** badge on the spot lists everyone there; tap a name to open that person's trail.
+   - The ring is redone on zoom, and the map zooms out to fit it.
+4. **New look, from the APJ and TMS logos**:
+   - **Sidebar:** logo navy, with an orange marker on the open page and both company logos at the top.
+   - **Top bar and page titles:** cleaner, with an orange underline on each page title.
+   - **The same on every page:** overview tiles (number boxes with an orange-to-blue edge), cards, tables, buttons and inputs.
+   - **Dark mode** is included.
+   - **Orders:** the long "new items typed in on orders — confirm the code" list is now a one-line bar showing the count, which opens when tapped. The orders are back at the top.
+   - **Login page:** both logos above the sign-in box.
+   - **To go back to a white sidebar:** Notifications & branding → Theme → Sidebar → **White**. The Quotation designer keeps its own look.
+5. **Organization chart** (menu → Operations → **Organization chart**).
+   - Tabs **TMS**, **APJ** and **Both companies**, each with that company's logo.
+   - Everyone is shown under the person they report to: initials, name, designation, department, employee ID and phone. Big teams are shown as a grid.
+   - Until it is set, people are arranged by role: CEO → Admin / Manager / Accounts → engineers, marked "by role".
+   - **Super Admin / Admin: tap a person** to set their company (TMS / APJ / both), who they report to and their designation. The chart refuses a loop (A under B under A).
+   - Everyone can view it. **🖨 Print / PDF** prints just the chart, landscape.
+
+---
+
 # Update — 2 Dec: Fund planning, brand on CEO Desk quotations, PO number endings, Back button, order dates per product, petty cash "Other", Super Admin delete, quotation mail fixes, more contact persons
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. **Phone app:** install **APJ-CRM-1.0.15** (quotation mail attachments into Gmail / Outlook).

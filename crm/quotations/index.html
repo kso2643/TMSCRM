@@ -615,7 +615,7 @@ body.theme-apj { background: #0a1628; }
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
         } #app-tms .items-header {
             display: grid;
-            grid-template-columns: 48px 150px 1fr 90px 110px 90px 110px 110px 100px 48px;
+            grid-template-columns: 48px 150px 1fr 150px 110px 90px 110px 110px 100px 48px;
             background: var(--blue);
             color: #fff;
             font-size: 0.7rem;
@@ -636,7 +636,7 @@ body.theme-apj { background: #0a1628; }
             border-right: none;
         } #app-tms .item-row {
             display: grid;
-            grid-template-columns: 48px 150px 1fr 90px 110px 90px 110px 110px 100px 48px;
+            grid-template-columns: 48px 150px 1fr 150px 110px 90px 110px 110px 100px 48px;
             border: 1px solid var(--border);
             border-top: none;
             background: var(--white);
@@ -1013,7 +1013,7 @@ body.theme-apj { background: #0a1628; }
         }
 
         @media (max-width: 900px) { #app-tms .items-header, #app-tms .item-row {
-                grid-template-columns: 40px 120px 1fr 80px 90px 80px 90px 90px 80px 40px;
+                grid-template-columns: 40px 120px 1fr 130px 90px 80px 90px 90px 80px 40px;
             }
         }
 
@@ -1279,7 +1279,7 @@ body.theme-apj { background: #0a1628; }
       cursor: pointer;
     } #app-apj .items-table-wrap { overflow-x: auto; } #app-apj .items-header {
       display: grid;
-      grid-template-columns: 44px 148px 1fr 80px 110px 78px 110px 110px 96px 44px;
+      grid-template-columns: 44px 148px 1fr 140px 110px 78px 110px 110px 96px 44px;
       background: linear-gradient(90deg, var(--navy-mid), var(--navy-light));
       border: 1px solid rgba(0,201,167,.2);
       border-radius: var(--radius-sm) var(--radius-sm) 0 0;
@@ -1300,7 +1300,7 @@ body.theme-apj { background: #0a1628; }
       line-height: 1.3;
     } #app-apj .items-header span:last-child { border-right: none; } #app-apj .item-row {
       display: grid;
-      grid-template-columns: 44px 148px 1fr 80px 110px 78px 110px 110px 96px 44px;
+      grid-template-columns: 44px 148px 1fr 140px 110px 78px 110px 110px 96px 44px;
       border: 1px solid rgba(255,255,255,.07);
       border-top: none;
       background: rgba(255,255,255,.02);
@@ -1773,7 +1773,24 @@ body.theme-apj { background: #0a1628; }
   color: var(--muted, #64748b);
 }
 </style>
-<script src="/fuel-expense-app.js?v=20261202a" defer></script><script src="/attendance-all-app.js?v=20261202a" defer></script><script src="/appointments-reminder-app.js?v=20261202a" defer></script><script src="/crm-global.js?v=20261202a" defer></script><script src="/product-suggest.js?v=20261202a" defer></script><script src="/quote-notes.js?v=20261202a" defer></script><script src="/quote-firm.js?v=20261202a" defer></script><script src="/quote-extras.js?v=20261202a" defer></script><script src="/quote-mail.js?v=20261202a" defer></script><link rel="stylesheet" href="/motion.css?v=20261202a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script></head>
+<script src="/fuel-expense-app.js?v=20261202b" defer></script><script src="/attendance-all-app.js?v=20261202b" defer></script><script src="/appointments-reminder-app.js?v=20261202b" defer></script><script src="/crm-global.js?v=20261202b" defer></script><script src="/product-suggest.js?v=20261202b" defer></script><script src="/quote-notes.js?v=20261202b" defer></script><script src="/quote-firm.js?v=20261202b" defer></script><script src="/quote-extras.js?v=20261202b" defer></script><script src="/quote-mail.js?v=20261202b" defer></script><link rel="stylesheet" href="/motion.css?v=20261202b"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
+/* v11.59: unit of measure next to MOQ / Qty (Pcs, Ltr for oil, Kg…) — saved with each item, shown as "5 Ltr" */
+window.QU_UNITS = [['PCS','Pcs'],['NOS','Nos'],['SET','Set'],['BOX','Box'],['PKT','Pkt'],['PAIR','Pair'],['LTR','Ltr'],['ML','ml'],['KG','Kg'],['GM','g'],['MTR','Mtr'],['ROLL','Roll']];
+window.quUnitLabel = function (u) { u = String(u || 'PCS').toUpperCase(); var f = window.QU_UNITS.filter(function (x) { return x[0] === u; })[0]; return f ? f[1] : u; };
+window.quUnitSelect = function (app, item) {
+  var u = String(item.unit || 'PCS').toUpperCase(), list = window.QU_UNITS.slice();
+  if (!list.some(function (x) { return x[0] === u; })) list.push([u, u]);
+  return '<select class="qu-unit" title="Unit of measurement" aria-label="Unit" onchange="' + app + '_upd(' + item.id + ',\'unit\',this.value)">' +
+    list.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === u ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>';
+};
+window.quQty = function (item) { var q = item.moq; if (q === '' || q == null) return ''; return q + ' ' + window.quUnitLabel(item.unit); };
+</script>
+<style>
+.moq-unit{display:flex;gap:4px;min-width:0}.moq-unit input{flex:1;min-width:0}
+.moq-unit select.qu-unit{flex:0 0 auto;width:62px;padding:0 2px;border-radius:6px;font-size:12px;border:1px solid rgba(148,163,184,.5);background:transparent;color:inherit}
+#app-apj .moq-unit select.qu-unit option{color:#0f172a}
+</style>
+</head>
 <body>
 <script>
 const API_BASE = 'https://api.apjtech.in/api';
@@ -1861,6 +1878,7 @@ function quotationServerToLocal(q) {
         productCode: i.itemCode || '',
         spec: i.description || i.productName || '',
         moq: String(i.quantity || 0),
+        unit: i.unit || 'PCS',
         unitPrice: String(i.unitPrice || 0),
         discount: String(i.discount || 0),
         delivery: i.delivery || '',
@@ -2333,7 +2351,7 @@ function quotationServerToLocal(q) {
                 itemCode: i.productCode || "",
                 productName: i.spec || i.productCode || "",
                 description: i.spec || "",
-                unit: "PCS",
+                unit: i.unit || "PCS",
                 quantity: i.moq || 0,
                 unitPrice: i.unitPrice || 0,
                 discount: i.discount || 0,
@@ -2754,11 +2772,11 @@ function calcTotalMOQ() {
                     '" oninput="tms_upd(' +
                     item.id +
                     ",'spec',this.value)\"/>" +
-                    '<input type="number" class="r" placeholder="MOQ" min="0" value="' +
+                    '<div class="moq-unit"><input type="number" class="r" placeholder="MOQ" min="0" value="' +
                     esc(item.moq) +
                     '" oninput="tms_upd(' +
                     item.id +
-                    ",'moq',this.value)\"/>" +
+                    ",'moq',this.value)\"/>" + window.quUnitSelect('tms', item) + '</div>' +
                     '<input type="number" class="r" placeholder="Price" min="0" step="0.01" value="' +
                     esc(item.unitPrice) +
                     '" oninput="tms_upd(' +
@@ -2850,7 +2868,7 @@ function calcTotalMOQ() {
                     (item.spec || "—") +
                     "</td>" +
                     '<td class="r">' +
-                    (item.moq || "—") +
+                    (window.quQty(item) || "—") +
                     "</td>" +
                     '<td class="r">' +
                     (up ? fmt(up) : "—") +
@@ -4130,7 +4148,7 @@ function renderItems() {
       '<div class="sno-cell">' + (idx + 1) + '</div>' +
       '<input type="text" placeholder="Product Code" value="' + esc(item.productCode) + '" oninput="apj_upd(' + item.id + ',\'productCode\',this.value)"/>' +
       '<input type="text" placeholder="Specification / Description" value="' + esc(item.spec) + '" oninput="apj_upd(' + item.id + ',\'spec\',this.value)"/>' +
-      '<input type="number" class="r" placeholder="Qty" min="0" value="' + esc(item.moq) + '" oninput="apj_upd(' + item.id + ',\'moq\',this.value)"/>' +
+      '<div class="moq-unit"><input type="number" class="r" placeholder="Qty" min="0" value="' + esc(item.moq) + '" oninput="apj_upd(' + item.id + ',\'moq\',this.value)"/>' + window.quUnitSelect('apj', item) + '</div>' +
       '<input type="number" class="r" placeholder="Price" min="0" step="0.01" value="' + esc(item.unitPrice) + '" oninput="apj_upd(' + item.id + ',\'unitPrice\',this.value)"/>' +
       '<input type="number" class="r" placeholder="0%" min="0" max="100" step="0.01" value="' + esc(item.discount) + '" oninput="apj_upd(' + item.id + ',\'discount\',this.value)"/>' +
       '<input type="text" class="r calc" placeholder="—" readonly id="np-' + item.id + '" value="' + (np || '') + '"/>' +
@@ -4185,7 +4203,7 @@ function apj_generateQuotation() {
       '<td class="sno">' + (idx + 1) + '</td>' +
       '<td>' + (item.productCode || '—') + '</td>' +
       '<td>' + (item.spec || '—') + '</td>' +
-      '<td class="r">' + (item.moq || '—') + '</td>' +
+      '<td class="r">' + (window.quQty(item) || '—') + '</td>' +
       '<td class="r">' + (up ? fmt(up) : '—') + '</td>' +
       '<td class="r">' + (disc ? disc + '%' : '—') + '</td>' +
       '<td class="r">' + (np ? fmt(np) : '—') + '</td>' +
@@ -4341,7 +4359,7 @@ function apj_itemToApi(i) {
     itemCode: i.productCode || '',
     productName: i.spec || i.productCode || '',
     description: i.spec || '',
-    unit: 'PCS',
+    unit: i.unit || 'PCS',
     quantity: i.moq || 0,
     unitPrice: i.unitPrice || 0,
     discount: i.discount || 0,
@@ -4835,7 +4853,7 @@ async function apj_downloadPDF() {
       sno:       String(idx+1),
       code:      item.productCode || '-',
       spec:      item.spec        || '-',
-      moq:       item.moq         || '-',
+      moq:       window.quQty(item) || '-',
       listPrice: item.unitPrice   ? fmt(parseFloat(item.unitPrice))  : '-',
       disc:      item.discount    ? item.discount+'%'                : '-',
       netPrice:  calcNetPrice(item) ? fmt(parseFloat(calcNetPrice(item))) : '-',
@@ -4996,7 +5014,7 @@ async function apj_embedData(pdf) {
   try {
     const d = apj_collectDraft();
     d.serverId = editingQuotationId || null;
-    d.items = items.map(i => ({ productCode: i.productCode, spec: i.spec, moq: i.moq, unitPrice: i.unitPrice, discount: i.discount, delivery: i.delivery, notes: i.notes || '' }));
+    d.items = items.map(i => ({ productCode: i.productCode, spec: i.spec, moq: i.moq, unit: i.unit, unitPrice: i.unitPrice, discount: i.discount, delivery: i.delivery, notes: i.notes || '' }));
     pdf.setProperties({ keywords: 'APJQDATA_V1[' + (await apj_pack(d)) + ']APJQDATA_END' });
   } catch (e) { console.warn('Could not embed editable data into PDF:', e); }
 }
@@ -5230,7 +5248,7 @@ function apj_applyLoaded(q) {
   if (sg.designation) set('sign-designation', sg.designation);
   itemId = 0; if (window.productSuggestUnlockAll) productSuggestUnlockAll('apj');
   items = (q.items || []).map(i => ({
-    id: ++itemId, productCode: i.productCode || '', spec: i.spec || '', moq: String(i.moq || ''),
+    id: ++itemId, productCode: i.productCode || '', spec: i.spec || '', moq: String(i.moq || ''), unit: i.unit || 'PCS',
     unitPrice: String(i.unitPrice || ''), discount: String(i.discount || ''), delivery: i.delivery || '', notes: i.notes || '',
   }));
   renderItems();

@@ -85,6 +85,9 @@ class PriceRequestController
                     // Admin picks the supplier and fills the price → Super Admin approves (v11.41)
                     'supplierName'     => 'VARCHAR(255) NULL',
                     'supplierPrice'    => 'DECIMAL(14,2) NULL',
+                    // v11.59: the supplier's discount on that price and their lead time
+                    'supplierDiscount' => 'DECIMAL(6,2) NULL',
+                    'supplierLeadTime' => 'VARCHAR(60) NULL',
                     'proposedPrice'    => 'DECIMAL(14,2) NULL',
                     'proposedDiscount' => 'DECIMAL(6,2) NULL',
                     'proposedLeadTime' => 'VARCHAR(60) NULL',
@@ -150,6 +153,17 @@ $tail",
         return self::$poCache[$id];
     }
 
+    /** The supplier's discount % and lead time from an answer → [discount|null, leadTime|null, error|null]; [false,…] when not sent. */
+    private static function supplierTerms(array $e): array
+    {
+        if (!array_key_exists('supplierDiscount', $e) && !array_key_exists('supplierLeadTime', $e)) return [false, null, null];
+        $d = str_replace([',', '%'], '', trim((string) ($e['supplierDiscount'] ?? '')));
+        if ($d !== '' && (!is_numeric($d) || (float) $d < 0 || (float) $d > 100)) return [false, null, 'supplier discount must be 0–100 %'];
+        $l = trim((string) ($e['supplierLeadTime'] ?? ''));
+        if ($l !== '' && is_numeric($l)) $l .= ' days';
+        return [$d === '' ? null : round((float) $d, 2), $l === '' ? null : mb_substr($l, 0, 60), null];
+    }
+
     private function shape(array $r): array
     {
         $out = $this->shapeBase($r);
@@ -157,6 +171,9 @@ $tail",
         if (self::$showSupplier) {
             $out['supplierName'] = $r['supplierName'] ?? null;
             $out['supplierPrice'] = isset($r['supplierPrice']) ? self::money($r['supplierPrice']) : null;
+            $out['supplierDiscount'] = isset($r['supplierDiscount']) ? self::money($r['supplierDiscount']) : null;
+            $out['supplierLeadTime'] = $r['supplierLeadTime'] ?? null;
+            $out['supplierNet'] = $out['supplierPrice'] !== null ? round($out['supplierPrice'] * (1 - ($out['supplierDiscount'] ?? 0) / 100), 2) : null;
             $out['po'] = !empty($r['poId']) ? self::poRef((string) $r['poId']) : null;
             $out['proposal'] = !empty($r['proposedAt']) ? [
                 'price' => self::money($r['proposedPrice']), 'discount' => isset($r['proposedDiscount']) ? self::money($r['proposedDiscount']) : null,
@@ -679,14 +696,18 @@ $tail",
             $sup = trim((string) ($e['supplierName'] ?? ''));
             $sp = str_replace(',', '', (string) ($e['supplierPrice'] ?? ''));
             if ($sp !== '' && (!is_numeric($sp) || (float) $sp < 0)) { $errs[] = $item['productName'] . ': supplier price must be a number'; continue; }
-            $ok[] = [$status, $price, $disc, $note, $id, $lt ? mb_substr($lt, 0, 60) : null, $fix, $sup !== '' ? mb_substr($sup, 0, 255) : null, $sp !== '' ? round((float) $sp, 2) : null];
+            [$sd, $sl, $serr] = self::supplierTerms($e);
+            if ($serr) { $errs[] = $item['productName'] . ': ' . $serr; continue; }
+            $ok[] = [$status, $price, $disc, $note, $id, $lt ? mb_substr($lt, 0, 60) : null, $fix, $sup !== '' ? mb_substr($sup, 0, 255) : null, $sp !== '' ? round((float) $sp, 2) : null, $sd, $sl];
         }
         if ($errs) sendError(implode(' · ', array_slice($errs, 0, 8)), 400);
         $u = db()->prepare('UPDATE `PriceRequest` SET status=?,approvedPrice=?,approvedDiscount=?,approvedLeadTime=?,responseNote=?,respondedById=?,respondedAt=?,updatedAt=?,history=? WHERE id=?');
         $fixU = db()->prepare('UPDATE `PriceRequest` SET originalItemCode=COALESCE(originalItemCode, itemCode, productName), itemCode=?, productName=?, productId=COALESCE(?, productId) WHERE id=?');
         $supU = db()->prepare('UPDATE `PriceRequest` SET supplierName=COALESCE(?, supplierName), supplierPrice=COALESCE(?, supplierPrice) WHERE id=?');
-        foreach ($ok as [$st, $pr, $di, $no, $id, $lt, $fix, $sup, $sp]) {
+        $supT = db()->prepare('UPDATE `PriceRequest` SET supplierDiscount=?, supplierLeadTime=? WHERE id=?');
+        foreach ($ok as [$st, $pr, $di, $no, $id, $lt, $fix, $sup, $sp, $sd, $sl]) {
             if ($sup !== null || $sp !== null) $supU->execute([$sup, $sp, $id]);
+            if ($sd !== false) $supT->execute([$sd, $sl, $id]);
             if ($fix) $fixU->execute([$fix['code'], $fix['name'], $fix['productId'], $id]);
             $h = $this->historyOf($id);
             if ($fix) $h[] = ['type' => 'CODE_FIX', 'at' => now_sql(), 'by' => $auth['name'], 'from' => $fix['old'], 'to' => $fix['code'], 'note' => $no];
@@ -727,16 +748,20 @@ $tail",
             if ($d !== '' && (!is_numeric($d) || (float) $d < 0 || (float) $d > 100)) { $errs[] = $nm . ': discount must be 0–100 %'; continue; }
             $lt = trim((string) ($e['proposedLeadTime'] ?? ''));
             if ($lt !== '' && is_numeric($lt)) $lt .= ' days';
+            [$sd, $sl, $serr] = self::supplierTerms($e);
+            if ($serr) { $errs[] = $nm . ': ' . $serr; continue; }
             $ok[] = [$id, mb_substr($sup, 0, 255), $sp === '' ? null : round((float) $sp, 2), round((float) $pr, 2), $d === '' ? null : round((float) $d, 2),
-                     $lt === '' ? null : mb_substr($lt, 0, 60), mb_substr(trim((string) ($e['proposedNote'] ?? '')), 0, 500) ?: null, $nm];
+                     $lt === '' ? null : mb_substr($lt, 0, 60), mb_substr(trim((string) ($e['proposedNote'] ?? '')), 0, 500) ?: null, $nm, $sd, $sl];
         }
         if ($errs) sendError(implode(' · ', array_slice($errs, 0, 8)), 400);
         $now = now_sql();
         $u = db()->prepare('UPDATE `PriceRequest` SET supplierName=?, supplierPrice=?, proposedPrice=?, proposedDiscount=?, proposedLeadTime=?, proposedNote=?, proposedById=?, proposedAt=?, updatedAt=?, history=? WHERE id=?');
-        foreach ($ok as [$id, $sup, $sp, $pr, $di, $lt, $no]) {
+        $supT = db()->prepare('UPDATE `PriceRequest` SET supplierDiscount=?, supplierLeadTime=? WHERE id=?');
+        foreach ($ok as [$id, $sup, $sp, $pr, $di, $lt, $no, $nm0, $sd, $sl]) {
             $h = $this->historyOf($id);
-            $h[] = ['type' => 'PROPOSED', 'at' => $now, 'by' => $auth['name'], 'supplier' => $sup, 'supplierPrice' => $sp, 'price' => $pr, 'discount' => $di, 'leadTime' => $lt, 'note' => $no];
+            $h[] = ['type' => 'PROPOSED', 'at' => $now, 'by' => $auth['name'], 'supplier' => $sup, 'supplierPrice' => $sp, 'supplierDiscount' => $sd ?: null, 'supplierLeadTime' => $sl, 'price' => $pr, 'discount' => $di, 'leadTime' => $lt, 'note' => $no];
             $u->execute([$sup, $sp, $pr, $di, $lt, $no, $auth['id'], $now, $now, json_encode($h, JSON_UNESCAPED_UNICODE), $id]);
+            if ($sd !== false) $supT->execute([$sd, $sl, $id]);
             // the chosen supplier on the supplier panel follows the admin's pick
             try {
                 db()->prepare('UPDATE `SupplierQuote` SET chosen=0, chosenById=NULL, chosenAt=NULL WHERE requestId=?')->execute([$id]);

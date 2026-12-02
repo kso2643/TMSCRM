@@ -316,7 +316,7 @@ class TMSQuotationPdf
                 'sno' => (string)($idx + 1),
                 'code' => $this->orDash($item['itemCode'] ?? ''),
                 'spec' => $this->orDash($spec),
-                'moq' => $quantity ? $this->trimNumber($quantity) : '—',
+                'moq' => $quantity ? $this->trimNumber($quantity) . self::unitLabel($item['unit'] ?? '') : '—',
                 'listPrice' => $unitPrice ? $this->fmtMoney($unitPrice) : '—',
                 'disc' => $discount ? $this->trimNumber($discount) . '%' : '—',
                 'netPrice' => $netPrice ? $this->fmtMoney($netPrice) : '—',
@@ -498,5 +498,14 @@ class TMSQuotationPdf
         }
 
         $this->curY += $rh;
+    }
+
+    /** v11.59: " Ltr", " Kg"… after the quantity (nothing for plain pieces, as before) */
+    private static function unitLabel($u): string
+    {
+        $u = strtoupper(trim((string) $u));
+        $map = ['NOS' => 'Nos', 'SET' => 'Set', 'BOX' => 'Box', 'PKT' => 'Pkt', 'PAIR' => 'Pair', 'LTR' => 'Ltr', 'ML' => 'ml', 'KG' => 'Kg', 'GM' => 'g', 'MTR' => 'Mtr', 'ROLL' => 'Roll'];
+        if ($u === '' || $u === 'PCS') return '';
+        return ' ' . ($map[$u] ?? $u);
     }
 }

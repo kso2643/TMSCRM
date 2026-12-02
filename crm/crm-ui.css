@@ -1,0 +1,117 @@
+/* ══════════════════════════════════════════════════════════════════════
+   crm-ui.css — the CRM's look, taken from the APJ and TMS logos (v11.59)
+
+   Colours (sampled from /brand/apj-logo.png and /brand/tms-logo.png):
+     navy  #173f60  — the APJ gear (sidebar, headings)
+     blue  #2070c0  — TMS (buttons, links, active items)
+     orange #f08a24 — the APJ wrench (accent: active page, page-title underline, tile edge)
+   One file for every page (React pages and hand-built ones share these class names):
+   sidebar, top bar, page title + overview tiles, cards, tables, buttons, inputs, badges.
+   The editable theme (Admin → Notifications & branding → Theme) still wins when set:
+   its style tag comes after this file.
+   ════════════════════════════════════════════════════════════════════ */
+:root {
+  --ui-navy: #173f60; --ui-navy-d: #0f2c45; --ui-navy-l: #24557f;
+  --ui-blue: #2070c0; --ui-blue-d: #185a9c; --ui-blue-l: #e8f1fb;
+  --ui-orange: #f08a24; --ui-orange-l: #fff3e6;
+  --ui-bg: #f3f6fa; --ui-card: #ffffff; --ui-line: #e3e9f1; --ui-text: #0f1f33; --ui-muted: #5b6b80;
+  --ui-r: 14px; --ui-r-sm: 10px;
+  --ui-shadow: 0 1px 2px rgba(15, 31, 51, .05), 0 6px 18px rgba(15, 31, 51, .05);
+  --ui-shadow-h: 0 2px 4px rgba(15, 31, 51, .06), 0 10px 26px rgba(15, 31, 51, .09);
+}
+.dark { --ui-bg: #0b1422; --ui-card: #111d2e; --ui-line: #1f2f45; --ui-text: #e6edf6; --ui-muted: #93a3b8; --ui-blue-l: rgba(32, 112, 192, .18); --ui-orange-l: rgba(240, 138, 36, .14); }
+
+/* ── page background ── */
+body, .bg-slate-50 { background-color: var(--ui-bg) !important; }
+.dark body, .dark .bg-slate-50 { background-color: var(--ui-bg) !important; }
+
+/* ── sidebar: navy from the APJ gear, orange marker on the open page ── */
+aside { background: linear-gradient(180deg, var(--ui-navy) 0%, var(--ui-navy-d) 100%) !important; border-color: var(--ui-navy-d) !important; }
+.dark aside { background: linear-gradient(180deg, #0f2236 0%, #0a1726 100%) !important; border-color: #13263b !important; }
+aside .sidebar-link, aside a, aside button, aside p, aside span, aside svg { color: rgba(255, 255, 255, .84) !important; }
+aside .sidebar-section { color: rgba(255, 255, 255, .5) !important; letter-spacing: .09em; }
+aside .sidebar-link { border-radius: 10px !important; transition: background .15s, color .15s; }
+aside .sidebar-link:hover { background: rgba(255, 255, 255, .09) !important; color: #fff !important; }
+aside .sidebar-link-active, aside a[aria-current="page"] { background: rgba(255, 255, 255, .14) !important; color: #fff !important; box-shadow: inset 3px 0 0 var(--ui-orange); }
+aside .sidebar-link-active *, aside a[aria-current="page"] * { color: #fff !important; }
+aside [class*="border-"] { border-color: rgba(255, 255, 255, .1) !important; }
+aside .bg-white, aside [class*="bg-slate-"], aside .bg-primary-50 { background: transparent !important; }
+aside .rounded-full.bg-red-500, aside .rounded-full.bg-red-600, aside span.bg-red-500, aside span.bg-red-600 { background: #e5484d !important; color: #fff !important; }
+aside button[class*="text-red"], aside a[class*="text-red"], aside button[class*="text-red"] * { color: #ffb4b4 !important; }
+aside button[class*="text-red"]:hover { background: rgba(229, 72, 77, .18) !important; }
+aside .ui-brand-chip { background: #fff !important; }
+aside .ui-brand-chip * { color: var(--ui-navy) !important; }
+/* the logos block at the top of the sidebar (crm-ui.js) */
+.ui-logos { display: flex; align-items: center; gap: 8px; margin: 10px 12px 4px; padding: 8px 10px; background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.ui-logos img { height: 30px; width: auto; object-fit: contain; display: block; }
+.ui-logos .ui-sep { width: 1px; align-self: stretch; background: #e3e9f1; }
+.ui-logos .ui-cap { margin-left: auto; text-align: right; font: 700 10px/1.25 Inter, system-ui, sans-serif; color: #173f60 !important; letter-spacing: .02em; }
+.ui-logos .ui-cap small { display: block; font-weight: 600; color: #5b6b80 !important; }
+
+/* ── top bar ── */
+header.fixed, #app-shell-root header { background: rgba(255, 255, 255, .92) !important; backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--ui-line) !important; box-shadow: 0 1px 0 rgba(15, 31, 51, .02), 0 4px 14px rgba(15, 31, 51, .04); }
+.dark header.fixed, .dark #app-shell-root header { background: rgba(11, 20, 34, .92) !important; }
+header.fixed h1, #app-shell-root header h1 { color: var(--ui-navy) !important; font-weight: 700 !important; letter-spacing: -.01em; }
+.dark header.fixed h1, .dark #app-shell-root header h1 { color: #e6edf6 !important; }
+#crm-back { border-color: var(--ui-line) !important; color: var(--ui-navy) !important; background: #fff !important; }
+.dark #crm-back { background: transparent !important; color: #e6edf6 !important; }
+
+/* ── page title + subtitle: the page's "overview" heading ── */
+.page-title, main h1:not(header h1), .vd-head h1, .md-head h1, .ac-head h1, .pc-head h1 {
+  color: var(--ui-text) !important; font-weight: 800 !important; letter-spacing: -.02em; position: relative; padding-bottom: 8px;
+}
+.page-title::after, main h1:not(header h1)::after, .vd-head h1::after, .md-head h1::after {
+  content: ''; position: absolute; left: 0; bottom: 0; width: 38px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--ui-orange), #f5b14d);
+}
+.page-subtitle { color: var(--ui-muted) !important; }
+.section-title { color: var(--ui-text) !important; font-weight: 700 !important; }
+
+/* ── cards ── */
+.card, .vd-card, .ac-card, .tl-card, .fp-card, .ep-card, .en-card, .md-card, .lv-card, .st-card, .sr-card, .pc-card, .pr-card, .imx-card, .at-card, .us-card, .ox-card {
+  background: var(--ui-card) !important; border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r) !important; box-shadow: var(--ui-shadow) !important;
+}
+
+/* ── overview tiles (numbers at the top of a page): same look everywhere, orange-to-blue edge ── */
+.ac-kpi, .st-tile, .tx-tile, .trl-tile, .tl-tile, .sr-tile, .pc-tile, .lv-stat, .lh-stat, .fp-kpi, .ep-tile, .ap-sum > div, .ui-stat, .stat-card, .ox-stats > div {
+  position: relative; background: var(--ui-card) !important; border: 1px solid var(--ui-line) !important; border-radius: var(--ui-r) !important;
+  box-shadow: var(--ui-shadow) !important; overflow: hidden; transition: box-shadow .15s, transform .15s;
+}
+.ac-kpi::before, .st-tile::before, .tx-tile::before, .trl-tile::before, .tl-tile::before, .sr-tile::before, .pc-tile::before, .lv-stat::before, .lh-stat::before, .fp-kpi::before, .ep-tile::before, .ui-stat::before, .stat-card::before, .ox-stats > div::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(180deg, var(--ui-orange), var(--ui-blue));
+}
+.ac-kpi:hover, .st-tile:hover, .tl-tile:hover, .sr-tile:hover, .pc-tile:hover, .lv-stat:hover, .fp-kpi:hover, .ep-tile:hover, .ui-stat:hover, .stat-card:hover { box-shadow: var(--ui-shadow-h) !important; transform: translateY(-1px); }
+/* dashboard number tiles */
+.stat-label { color: var(--ui-muted) !important; font-weight: 500; }
+.stat-value, .ui-stat .ui-num { color: var(--ui-navy) !important; font-weight: 800 !important; }
+.dark .stat-value, .dark .ui-stat .ui-num { color: #e6edf6 !important; }
+
+/* ── tables ── */
+.table-head, main thead th, #app-shell-root thead th { background: #f6f8fb; color: #51627a !important; font-size: .72rem !important; letter-spacing: .05em; text-transform: uppercase; }
+.dark .table-head, .dark main thead th, .dark #app-shell-root thead th { background: #13233a; color: #93a3b8 !important; }
+main tbody tr, #app-shell-root tbody tr { transition: background .12s; }
+main tbody tr:hover, #app-shell-root tbody tr:hover { background: rgba(32, 112, 192, .04); }
+.dark main tbody tr:hover, .dark #app-shell-root tbody tr:hover { background: rgba(32, 112, 192, .1); }
+
+/* ── buttons ── */
+.btn-primary { background: linear-gradient(180deg, var(--ui-blue) 0%, var(--ui-blue-d) 100%) !important; border-color: var(--ui-blue-d) !important; color: #fff !important; border-radius: var(--ui-r-sm) !important; box-shadow: 0 1px 2px rgba(15, 31, 51, .12), 0 4px 10px rgba(32, 112, 192, .18); }
+.btn-primary:hover { filter: brightness(1.06); }
+.btn-secondary { border-radius: var(--ui-r-sm) !important; border: 1px solid var(--ui-line) !important; background: #fff !important; color: var(--ui-navy) !important; }
+.dark .btn-secondary { background: #13233a !important; color: #e6edf6 !important; }
+.btn-secondary:hover { border-color: #c6d3e2 !important; background: #f6f9fc !important; }
+.dark .btn-secondary:hover { background: #18304d !important; }
+
+/* ── inputs ── */
+.input, .select, input.input, select.select, textarea.input { border-radius: var(--ui-r-sm) !important; border-color: #d6dfea !important; }
+.input:focus, .select:focus, input:focus, select:focus, textarea:focus { border-color: var(--ui-blue) !important; box-shadow: 0 0 0 3px rgba(32, 112, 192, .15) !important; outline: none; }
+
+/* ── tabs ── */
+.md-tab.on, .ep-tab.on, .pr-tab.on, .sr-tab.on, .tab-btn.is-active { color: var(--ui-blue) !important; border-bottom-color: var(--ui-orange) !important; }
+
+/* ── badges ── */
+.badge { border-radius: 999px !important; font-weight: 600 !important; }
+
+/* ── scrollbars ── */
+* { scrollbar-width: thin; scrollbar-color: #c3cfdd transparent; }
+aside * { scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+
+@media print { aside, header.fixed, #app-shell-root header, .ui-logos { display: none !important; } body { background: #fff !important; } }

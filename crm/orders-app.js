@@ -319,12 +319,22 @@
             el('td', { class: 'px-3 py-2' }, [go])
           ]));
         });
-        confirmBox.appendChild(el('div', { class: 'card overflow-hidden', style: 'border:1px solid #fcd34d' }, [
-          el('div', { class: 'px-4 py-3', style: 'background:#fffbeb' }, [el('b', { text: rows.length + ' new item' + (rows.length === 1 ? '' : 's') + ' typed in on orders — confirm the code' }),
-            el('span', { class: 'text-xs text-muted', style: 'margin-left:.5rem', text: 'Check the item code (correct it if it is wrong), then confirm: only then it goes into Products and Stock.' })]),
+        // v11.59: a one-line bar (open it to confirm) — the long list used to push the orders off the page
+        var wasOpen = false; try { wasOpen = localStorage.getItem('crm_ox_confirm_open') === '1'; } catch (e) {}
+        var det = el('details', { class: 'card overflow-hidden', id: 'ox-confirm', style: 'border:1px solid #fcd34d' }, [
+          el('summary', { class: 'px-4 py-3', style: 'background:#fffbeb;cursor:pointer;list-style:none;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap' }, [
+            el('span', { style: 'display:inline-flex;align-items:center;justify-content:center;min-width:1.7rem;height:1.7rem;border-radius:999px;background:#f59e0b;color:#fff;font-weight:800;font-size:.8rem;padding:0 .4rem', text: String(rows.length) }),
+            el('b', { text: 'new item' + (rows.length === 1 ? '' : 's') + ' typed in on orders — confirm the code' }),
+            el('span', { class: 'text-xs text-muted', text: 'Check the item code, then confirm: only then it goes into Products and Stock.' }),
+            el('span', { class: 'ox-confirm-toggle', style: 'margin-left:auto;font-weight:600;color:#b45309;font-size:.85rem' })]),
           el('div', { class: 'overflow-x-auto' }, [el('table', { class: 'w-full text-sm' }, [
             el('thead', {}, [el('tr', {}, ['Order', 'Item code', 'Product / description', 'Brand', 'Category', 'Qty', ''].map(function (h) { return el('th', { class: 'table-head px-3 py-2 text-left', text: h }); }))]), tb])])
-        ]));
+        ]);
+        function tg() { det.querySelector('.ox-confirm-toggle').textContent = det.open ? 'Hide ▲' : 'Show ▼'; }
+        det.open = wasOpen || rows.length <= 2 || location.hash === '#confirm-items';
+        det.addEventListener('toggle', function () { tg(); try { localStorage.setItem('crm_ox_confirm_open', det.open ? '1' : '0'); } catch (e) {} });
+        tg();
+        confirmBox.appendChild(det);
         if (location.hash === '#confirm-items') setTimeout(function () { confirmBox.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 300);
       }).catch(function () {});
     }

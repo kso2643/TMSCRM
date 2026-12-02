@@ -80,6 +80,7 @@ require __DIR__ . '/controllers/HrController.php';
 require __DIR__ . '/controllers/BulkImportController.php';
 require __DIR__ . '/controllers/SuperDeleteController.php';
 require __DIR__ . '/controllers/FundPlanController.php';
+require __DIR__ . '/controllers/OrgChartController.php';
 require __DIR__ . '/controllers/QuoteMailController.php';
 require_once __DIR__ . '/includes/Mailer.php';
 require __DIR__ . '/controllers/CustomerController.php';
@@ -726,6 +727,14 @@ try {
             $method === 'POST'   && $c1 === 'import'                   => $ctrl->import(),
             $method === 'PUT'    && $c1 === 'entries' && $c2 !== ''    => $ctrl->updateEntry($c2),
             $method === 'DELETE' && $c1 === 'entries' && $c2 !== ''    => $ctrl->deleteEntry($c2),
+            default => sendError('Route not found', 404),
+        };
+    }
+    elseif ($c0 === 'org-chart') {
+        $ctrl = new OrgChartController();
+        match (true) {
+            $method === 'GET' && $c1 === ''                => $ctrl->index(),
+            $method === 'PUT' && $c1 !== '' && $c2 === ''  => $ctrl->update($c1),
             default => sendError('Route not found', 404),
         };
     }

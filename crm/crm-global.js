@@ -55,6 +55,20 @@
     sc.src = '/crm-theme.js' + (v ? '?v=' + v[1] : '');
     (document.head || document.documentElement).appendChild(sc);
   })();
+  // The look (v11.59): APJ + TMS logos in the sidebar (crm-ui.js); the colours are in crm-ui.css (in every page's head).
+  (function loadUi() {
+    if (window.__crmUi || /^\/(login|trial-sheet)\//.test(path)) return;
+    var me = document.currentScript || document.querySelector('script[src*="crm-global.js"]');
+    var v = me && /[?&]v=([^&]+)/.exec(me.getAttribute('src') || '');
+    var sc = document.createElement('script');
+    sc.src = '/crm-ui.js' + (v ? '?v=' + v[1] : '');
+    (document.head || document.documentElement).appendChild(sc);
+    if (!document.querySelector('link[href*="crm-ui.css"]') && !/^\/quotations\//.test(path)) {   // a page without it in its head (the quotation designer keeps its own look)
+      var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/crm-ui.css' + (v ? '?v=' + v[1] : '');
+      var th = document.getElementById('crm-theme-css');
+      if (th) document.head.insertBefore(l, th); else document.head.appendChild(l);
+    }
+  })();
   // Excel template + upload (v11.57) on the pages that keep lists of records.
   (function loadBulk() {
     if (window.__bulkImport || !/^\/(vendors|customers|hr|tasks|md-desk|appointments|fuel-expense|accounts)\/?$/.test(path)) return;

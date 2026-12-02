@@ -236,7 +236,7 @@
       pc.addEventListener('change', changed);
       ac.addEventListener('input', function () { cur.accent = ac.value; T.preview(cur); });
       controls.appendChild(row('Or your own colours', [el('label', { class: 'flex items-center gap-1 text-sm' }, [pc, 'Main colour']), el('label', { class: 'flex items-center gap-1 text-sm' }, [ac, 'Accent'])]));
-      controls.appendChild(row('Sidebar', [['light', 'Light'], ['brand', 'Main colour'], ['dark', 'Dark']].map(function (o) { return chip(o[1], (cur.sidebar || 'light') === o[0], function () { cur.sidebar = o[0] === 'light' ? undefined : o[0]; changed(); }, { 'data-th-sidebar': o[0] }); })));
+      controls.appendChild(row('Sidebar', [['logo', 'Logo navy'], ['light', 'White'], ['brand', 'Main colour'], ['dark', 'Dark']].map(function (o) { return chip(o[1], (cur.sidebar || 'logo') === o[0], function () { cur.sidebar = o[0] === 'logo' ? undefined : o[0]; changed(); }, { 'data-th-sidebar': o[0] }); })));
       controls.appendChild(row('Page background', [['soft', 'Soft grey'], ['white', 'White'], ['tint', 'Light tint of the main colour']].map(function (o) { return chip(o[1], (cur.background || 'soft') === o[0], function () { cur.background = o[0] === 'soft' ? undefined : o[0]; changed(); }, { 'data-th-bg': o[0] }); })));
       var font = el('select', { class: 'input', id: 'ns-th-font', style: 'max-width:220px' }, T.FONTS.map(function (f) { return el('option', { value: f, text: f + (f === 'Inter' ? ' (default)' : '') }); }));
       font.value = cur.font || 'Inter';

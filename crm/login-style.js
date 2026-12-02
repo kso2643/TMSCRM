@@ -77,6 +77,12 @@
     left.appendChild(foot);
     var hello = document.createElement('div'); hello.className = 'lg-hello'; hello.textContent = greet();
     right.insertBefore(hello, right.firstChild);
+    // v11.59: both companies' logos on top of the sign-in card
+    var logos = document.createElement('div'); logos.className = 'lg-logos';
+    logos.setAttribute('style', 'display:flex;align-items:center;justify-content:center;gap:14px;margin:-6px 0 18px;padding-bottom:16px;border-bottom:1px solid #e3e9f1');
+    logos.innerHTML = '<img src="/brand/apj-logo.png" alt="APJ Technologies" style="height:46px;width:auto">' +
+      '<span style="width:1px;height:34px;background:#e3e9f1"></span><img src="/brand/tms-logo.png" alt="TMS — Tulips Machining Solutions" style="height:34px;width:auto">';
+    right.insertBefore(logos, right.firstChild);
     var sec = document.createElement('p'); sec.className = 'lg-secure'; sec.textContent = '🔒 Secure sign-in · your session stays on this device';
     right.appendChild(sec);
     return true;

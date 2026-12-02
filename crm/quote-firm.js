@@ -34,6 +34,15 @@
     }).catch(function () {});
   }
 
+  // After a switch TMS ↔ APJ the typed quotation moves over with its number (APJ/2026/0057-RK in the TMS form).
+  // The number must follow the company: put the new company's next number in.
+  function fixNo(company) {
+    var f = noField(company);
+    if (!f) return;
+    var other = company === 'TMS' ? 'APJ' : 'TMS';
+    var v = f.value.trim();
+    if (!v || v.toUpperCase().indexOf(other + '/') === 0) { f.value = ''; autoNo[company] = null; fillAutoNo(company); }
+  }
   function current() { try { return localStorage.getItem('activeCompany') === 'TMS' ? 'TMS' : 'APJ'; } catch (e) { return 'APJ'; } }
   function mark(f) { picked = f; draw(); }
 
@@ -143,7 +152,10 @@
     // the dark bar's buttons count as a choice too
     var origSwitch = window.switchCompanyFromBar;
     window.__qfSwitch = function (f) { return origSwitch.call(window, f); };
-    if (typeof origSwitch === 'function') window.switchCompanyFromBar = function (f) { var r = origSwitch.apply(this, arguments); mark(f); return r; };
+    if (typeof origSwitch === 'function') window.switchCompanyFromBar = function (f) { var r = origSwitch.apply(this, arguments); mark(f); setTimeout(function () { fixNo(f); }, 60); return r; };
+    window.__qfSwitch = function (f) { var r = origSwitch.call(window, f); setTimeout(function () { fixNo(f); }, 60); return r; };
+    var origConvert = window.convertQuotation;
+    if (typeof origConvert === 'function') window.convertQuotation = function (id, f) { return Promise.resolve(origConvert.apply(this, arguments)).then(function (r) { fixNo(f); return r; }); };
     // opening a saved quotation / loading a price request / converting: the company is known
     wrapPick('tms_editQuotation', function () { return 'TMS'; });
     wrapPick('apj_editQuotation', function () { return 'APJ'; });

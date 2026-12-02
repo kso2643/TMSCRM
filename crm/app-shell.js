@@ -108,6 +108,7 @@
     { label: 'Internal meetings',     href: '/internal-meetings/', icon: 'clipboard', section: 'Operations' },
     { label: 'MOM',                   href: '/mom/',            icon: 'file',      section: 'Operations' },
     { label: 'CEO Desk & Tasks',      href: '/md-desk/',        icon: 'brief',     section: 'Operations' },
+    { label: 'Organization chart',    href: '/org-chart/',      icon: 'users',     section: 'Operations' },
     { label: 'Notifications & branding', href: '/admin/notifications/', icon: 'bell', section: 'Operations' }
   ];
   var ADMIN_NAV = [

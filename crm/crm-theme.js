@@ -70,6 +70,14 @@
       out.push('aside .sidebar-link:hover{background:rgba(255,255,255,.1)!important}aside .sidebar-link-active,aside a[aria-current]{background:rgba(255,255,255,.18)!important;color:#fff!important}');
       out.push('aside [class*="border-"]{border-color:rgba(255,255,255,.14)!important}aside .bg-white,aside [class*="bg-slate-"]{background:transparent!important}');
     }
+    // v11.59: the default sidebar is the logo navy (crm-ui.css); "White" brings back the light one
+    if (t.sidebar === 'light') {
+      out.push('aside{background:#ffffff!important;border-color:#e2e8f0!important}.dark aside{background:#0f172a!important;border-color:#1e293b!important}');
+      out.push('aside .sidebar-link,aside a,aside button,aside p,aside span,aside svg{color:#334155!important}.dark aside .sidebar-link,.dark aside a,.dark aside button,.dark aside p,.dark aside span,.dark aside svg{color:#cbd5e1!important}');
+      out.push('aside .sidebar-section{color:#94a3b8!important}aside .sidebar-link:hover{background:#f1f5f9!important;color:#0f172a!important}.dark aside .sidebar-link:hover{background:#1e293b!important}');
+      out.push('aside .sidebar-link-active,aside .sidebar-link-active *{background-color:' + Pl + '!important;color:' + P + '!important}aside [class*="border-"]{border-color:#e2e8f0!important}');
+      out.push('aside .rounded-full.bg-red-500,aside span.bg-red-500{color:#fff!important}');
+    }
     // page background
     if (t.background === 'white') out.push('body,.bg-slate-50{background-color:#ffffff!important}');
     if (t.background === 'tint') out.push('body,.bg-slate-50{background-color:' + mix(P, '#ffffff', 0.95) + '!important}');

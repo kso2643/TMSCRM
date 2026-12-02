@@ -89,6 +89,13 @@ class QuotationController
         sendSuccess(['company' => $company, 'quotationNumber' => $this->nextQuotationNumber($company, $auth['id'])]);
     }
 
+    /** True when the number starts with the OTHER company's code (TMS/2026/… on an APJ quotation). */
+    private static function otherCompanyNo(string $no, string $company): bool
+    {
+        foreach (self::COMPANIES as $c) if ($c !== $company && stripos(ltrim($no), $c . '/') === 0) return true;
+        return false;
+    }
+
     /**
      * Resolves the quotation number for create(): a manually-supplied value (trimmed) wins,
      * after checking it isn't already taken by another quotation; an empty/omitted value
@@ -97,7 +104,8 @@ class QuotationController
     private function resolveQuotationNumber(array $b, string $company, ?string $userId = null): string
     {
         $manual = trim((string)($b['quotationNumber'] ?? ''));
-        if ($manual === '') {
+        // a number carried over from the other company's form (APJ/… on a TMS quotation) → this company's next number
+        if ($manual === '' || self::otherCompanyNo($manual, $company)) {
             return $this->nextQuotationNumber($company, $userId);
         }
         $chk = db()->prepare('SELECT 1 FROM `Quotation` WHERE quotationNumber=? LIMIT 1');
@@ -368,6 +376,11 @@ class QuotationController
 
         $lh   = $this->letterheadFields($b);
         $company = $this->resolveCompany($b, $existing['company']);
+        // moved to the other company (TMS ↔ APJ): the number follows — that company's next number, same engineer initials
+        $newNo = null;
+        if ($company !== $existing['company'] && self::otherCompanyNo((string) $existing['quotationNumber'], $company)) {
+            $newNo = $this->nextQuotationNumber($company, $existing['userId'] ?: $auth['id']);
+        }
         $sets = ['company=?','version=?','notes=?','status=?','validUntil=?',
                  'quotationDate=?','enquiryDate=?','toName=?','toAddr1=?','toAddr2=?','toState=?',
                  'kindAttn=?','toDesignation=?','enquiryRef=?','subject=?','salesTax=?',
@@ -386,6 +399,7 @@ class QuotationController
             $lh['signCompany'], $lh['signName'], $lh['signDesignation'],
             now_sql(),
         ];
+        if ($newNo) { $sets[] = 'quotationNumber=?'; $params[] = $newNo; }
 
         $items = $b['items'] ?? [];
         if ($items) {
