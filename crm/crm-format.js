@@ -8,6 +8,7 @@
      other pages, pasted into Gmail / Outlook / WhatsApp, and in the quotation mail. PDFs print
      them as plain letters (their fonts have no such letters).
    • A small B / I / U / 1. / • bar over the note box you are in (handy on the phone).
+   • Paste cells from Excel / Google Sheets → a lined-up table (see below).
    Ctrl+Z undoes any of it. A box marked data-no-format is left alone. */
 (function () {
   'use strict';
@@ -216,5 +217,118 @@
   }
   var tries = 0, iv = setInterval(function () { if (patchJsPdf() || ++tries > 120) clearInterval(iv); }, 1000);
 
-  window.CRMFormat = { plain: plain, toggle: toggle, style: style, listify: listify };
+
+  // ── pasting a table from Excel / Google Sheets / Word (v11.62) ─────
+  // Excel copies cells as text with Tab between columns. In a note box that turned into a jumble;
+  // now it becomes a lined-up table that stays readable everywhere:
+  //   | Item        | Qty | Price |
+  //   |-------------|----:|------:|
+  //   | Drill 6 mm  |  10 | 1,200 |
+  // Note boxes with a table switch to an even-width font so the columns line up, and every page that
+  // shows such a note shows it the same way. In a one-line box the rows are joined with " ; ".
+  function cellsFromHtml(html) {
+    try {
+      var d = new DOMParser().parseFromString(html, 'text/html'), t = d.querySelector('table');
+      if (!t) return null;
+      var rows = [];
+      t.querySelectorAll('tr').forEach(function (tr) { var r = []; tr.querySelectorAll('th,td').forEach(function (c) { r.push((c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()); }); rows.push(r); });
+      return rows.length ? rows : null;
+    } catch (e) { return null; }
+  }
+  function cellsFromTsv(txt) {
+    txt = String(txt || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    if (txt.indexOf('\t') === -1) return null;
+    var rows = [], row = [], cell = '', q = false;
+    for (var i = 0; i < txt.length; i++) {   // Excel puts a cell with line breaks in "quotes"
+      var c = txt[i];
+      if (q) { if (c === '"' && txt[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; continue; }
+      if (c === '"' && cell === '') { q = true; continue; }
+      if (c === '\t') { row.push(cell); cell = ''; continue; }
+      if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; continue; }
+      cell += c;
+    }
+    row.push(cell); rows.push(row);
+    rows = rows.map(function (r) { return r.map(function (x) { return x.replace(/\s*\n\s*/g, ' ').trim(); }); });
+    var withTabs = rows.filter(function (r) { return r.length > 1; }).length;
+    return withTabs && (rows.length > 1 || rows[0].length > 2) ? rows : null;
+  }
+  function tidy(rows) {
+    var n = Math.max.apply(null, rows.map(function (r) { return r.length; }));
+    rows = rows.map(function (r) { while (r.length < n) r.push(''); return r; });
+    // drop columns / rows that are empty all the way
+    var keep = []; for (var c = 0; c < n; c++) if (rows.some(function (r) { return r[c] !== ''; })) keep.push(c);
+    return rows.map(function (r) { return keep.map(function (c) { return r[c].replace(/\|/g, '/'); }); }).filter(function (r) { return r.some(function (x) { return x !== ''; }); });
+  }
+  function w(s) { return Array.from(s).filter(function (ch) { return ch !== UL; }).length; }
+  function isNum(s) { return /^[-+(]?[₹$€]?\s?[\d,]+(\.\d+)?%?\)?$/.test(s.trim()); }
+  function tableText(rows) {
+    rows = tidy(rows);
+    if (!rows.length || !rows[0].length) return '';
+    var n = rows[0].length, wid = [], right = [];
+    for (var c = 0; c < n; c++) {
+      wid[c] = Math.max(3, Math.max.apply(null, rows.map(function (r) { return w(r[c]); })));
+      var body = rows.slice(1).map(function (r) { return r[c]; }).filter(Boolean);
+      right[c] = body.length > 0 && body.every(isNum);
+    }
+    function pad(s, c) { var sp = new Array(wid[c] - w(s) + 1).join(' '); return right[c] ? sp + s : s + sp; }
+    var line = function (r) { return '| ' + r.map(pad).join(' | ') + ' |'; };
+    var sep = '|' + wid.map(function (x, c) { return new Array(x + 3).join('-').replace(/-$/, right[c] ? ':' : '-'); }).join('|') + '|';
+    return [line(rows[0]), sep].concat(rows.slice(1).map(line)).join('\n');
+  }
+  var TABLE_RX = /^[ \t]*\|.*\|[ \t]*\n[ \t]*\|[ \t:|-]*-[ \t:|-]*\|[ \t]*$/m;
+  function markBox(el) {   // even-width font while the box holds a table
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    var has = TABLE_RX.test(el.value);
+    if (has && !el.hasAttribute('data-crm-ptable')) { el.setAttribute('data-crm-ptable', '1'); el.style.fontFamily = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace'; el.style.whiteSpace = 'pre'; el.style.overflowX = 'auto'; }
+    else if (!has && el.hasAttribute('data-crm-ptable')) { el.removeAttribute('data-crm-ptable'); el.style.fontFamily = ''; el.style.whiteSpace = ''; el.style.overflowX = ''; }
+  }
+  document.addEventListener('paste', function (e) {
+    var el = e.target;
+    if (!textBox(el) || !e.clipboardData) return;
+    var txt = e.clipboardData.getData('text/plain'), html = e.clipboardData.getData('text/html');
+    var rows = cellsFromTsv(txt) || (html && /<table/i.test(html) ? cellsFromHtml(html) : null);
+    if (!rows) return;
+    e.preventDefault();
+    var a = el.selectionStart, b = el.selectionEnd, out;
+    if (el.tagName === 'TEXTAREA') {
+      out = tableText(rows);
+      var before = el.value.slice(0, a);
+      if (before && !/\n$/.test(before)) out = '\n' + out;
+      if (el.value.slice(b) && !/^\n/.test(el.value.slice(b))) out += '\n';
+    } else {
+      out = tidy(rows).map(function (r) { return r.filter(Boolean).join(' | '); }).join(' ; ');
+    }
+    put(el, a, b, out);
+    markBox(el);
+    if (el.tagName === 'TEXTAREA' && el.scrollHeight > el.clientHeight) el.style.height = Math.min(440, el.scrollHeight + 6) + 'px';   // show the whole table
+  }, true);
+  document.addEventListener('input', function (e) { if (e.target && e.target.tagName === 'TEXTAREA') markBox(e.target); }, true);
+  document.addEventListener('focusin', function (e) { if (e.target && e.target.tagName === 'TEXTAREA') markBox(e.target); }, true);
+
+  // notes shown on any page: a block holding such a table is shown in the even-width font, columns lined up
+  var st = document.createElement('style');
+  st.textContent = '[data-crm-ptable]:not(textarea){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;white-space:pre!important;overflow-x:auto;font-size:.92em;max-width:100%;'
+    + '-webkit-line-clamp:unset!important;line-clamp:unset!important;max-height:none!important;text-overflow:clip!important}'   // a 2-line preview would cut the table
+    + '[data-crm-ptable]:not(textarea)[style*="-webkit-box"],[data-crm-ptable].line-clamp-1,[data-crm-ptable].line-clamp-2,[data-crm-ptable].line-clamp-3,[data-crm-ptable].truncate{display:block!important}';
+  (document.head || document.documentElement).appendChild(st);
+  function scanTables(root) {
+    if (!root || !root.querySelectorAll) return;
+    var tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: function (n) { return n.nodeValue.indexOf('|-') !== -1 || n.nodeValue.indexOf('|:') !== -1 ? 1 : 3; } });
+    var t;
+    while ((t = tw.nextNode())) {
+      var p = t.parentElement;
+      if (!p || p.closest('textarea,input,script,style,[contenteditable],[data-crm-ptable]')) continue;
+      if (TABLE_RX.test(p.textContent)) {
+        p.setAttribute('data-crm-ptable', '1');
+        // a "2-line preview" box (line-clamp) would cut the table off — show it whole
+        [p, p.parentElement].forEach(function (x) { if (x && /box/.test(getComputedStyle(x).display) && getComputedStyle(x).webkitLineClamp !== 'none') { x.style.display = 'block'; x.style.webkitLineClamp = 'unset'; x.style.maxHeight = 'none'; x.style.overflowX = 'auto'; } });
+      }
+    }
+  }
+  var scT = null;
+  new MutationObserver(function () { clearTimeout(scT); scT = setTimeout(function () { scanTables(document.body); document.querySelectorAll('textarea').forEach(markBox); }, 250); })
+    .observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  if (document.body) scanTables(document.body); else document.addEventListener('DOMContentLoaded', function () { scanTables(document.body); });
+
+  window.CRMFormat = { tableText: tableText, plain: plain, toggle: toggle, style: style, listify: listify };
 })();

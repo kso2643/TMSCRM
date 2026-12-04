@@ -1,3 +1,25 @@
+# Update — 5 Dec (second): paste a table from Excel into any note / description box
+
+**Upload:** `crm/` (no server change this time), then press **Ctrl+Shift+R** once.
+
+1. **Copy cells in Excel (or Google Sheets, or a table in Word / a web page) and paste into any note, description, remarks or mail text box, on every page.** It becomes a lined-up table:
+
+   ```
+   | Item              | Qty |    Price |
+   |-------------------|----:|---------:|
+   | Drill 6 mm TiAlN  |  10 | 1,200.00 |
+   | End mill 10       |   5 |    2,450 |
+   ```
+
+   - **In the box:** number columns are lined up on the right. A cell with a line break in Excel stays one cell. Empty columns and rows are left out. The box grows to show the whole table, and Ctrl+Z takes the paste back.
+   - **Font:** a box holding a table switches to an even-width font so the columns line up.
+   - **On every other page:** wherever that note is shown later (meetings, orders, CEO Desk, …), it is shown the same way, lined up and in full, not cut to the 2-line preview.
+   - **One-line boxes:** the rows are joined, e.g. "Ravi | Purchase ; Meena | Accounts".
+   - **Plain text** pastes as before.
+   - **Mail and PDF:** the table is plain text, so it pastes into the quotation mail as is. In a PDF it prints as plain lines.
+
+---
+
 # Update — 5 Dec: every form keeps what you type (drafts), Back no longer loses typing, quotation Preview, bold / italic / underline and automatic numbering in notes and in the quotation mail
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current).
