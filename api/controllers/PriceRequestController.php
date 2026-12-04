@@ -650,7 +650,7 @@ $tail",
         if (is_admin_tier($auth['role'])) $requesters = db()->query("SELECT DISTINCT u.id, u.name FROM `PriceRequest` r JOIN `User` u ON u.id = r.requestedById ORDER BY u.name")->fetchAll();
         sendSuccess(['batches' => array_slice($all, 0, 200), 'counts' => $counts, 'requesters' => $requesters,
                      'canRespond' => (ROLE_LEVELS[$auth['role']] ?? 0) >= ROLE_LEVELS['ADMIN'], 'canApprove' => $auth['role'] === 'SUPER_ADMIN',
-                     'supplyTypes' => self::SUPPLY_TYPES]);
+                     'supplyTypes' => self::SUPPLY_TYPES, 'now' => date('Y-m-d H:i:s')]);   // v11.60: the page counts "waiting" from the server's clock
     }
 
     // PATCH /api/price-requests/batch/:id/respond (admin) — { items:[{id, status, approvedPrice?, approvedDiscount?, responseNote?}] }

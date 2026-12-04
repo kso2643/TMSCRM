@@ -1,3 +1,40 @@
+# Update — 4 Dec: Outstanding in days (upload from Tally / Excel / JSON), price requests show how long they have waited
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current). The new table is created by itself on first use.
+
+1. **Accounts → Outstanding days** (new tab; Accounts team, Admin, Super Admin).
+   - **Upload the pending-bills list from Tally.** In Tally: Display → Statements of Accounts → Outstandings → Receivables (or Payables) → Export. The upload takes Excel (.xlsx), JSON or XML. A CSV, or any other Excel / JSON with one row per bill, works too.
+   - **What it reads from each bill:** party, bill no, bill date, due date and pending amount.
+     - Company-name and title lines at the top are skipped, and so are total rows.
+     - Tally's "Dr / Cr" amounts and its UTF-16 JSON files are read correctly.
+     - Where the party name is only on a party's first bill, it is carried down to that party's other bills.
+     - Old .xls files get a message asking for .xlsx. A file without an amount column gets a clear error message.
+   - **Days for every bill:** days outstanding (from the bill date) and days overdue (from the due date).
+     - A bill without a due date uses the bill date + the credit days you set (30 by default).
+     - The days count on to **today** by themselves until you upload a newer file.
+   - **Overview:**
+     - Number boxes: total outstanding, overdue (and its %), average days, over 90 days and the oldest bill.
+     - A coloured bar with **0–30 / 31–60 / 61–90 / 91–180 / 180+ days** boxes. Tap a box to see only the parties with bills of that age.
+   - **Customer-wise list,** oldest bill first: amount in each day column and a "217 days" marker. Tap a customer to see their bills with days outstanding and days overdue. You can search, sort, and open the customer in the CRM (↗).
+   - **⤓ Excel report** (party-wise + bill-wise), **⤓ Template**, **Clear**.
+   - **Customers owe us / We owe suppliers** are uploaded and kept separately.
+   - **Saved for everyone:** the last upload stays on the page for all users.
+   - **Old-list warning:** a list more than 7 days old shows "upload a fresh export".
+   - The Outstanding tab has a link to it.
+2. **Price requests — how long each one has waited for a price.**
+   - Every waiting request shows **⏳ 3 h / 2 days 2 h / 9 days**, coloured by age:
+     - **green** under 1 day
+     - **amber** 1–3 days
+     - **orange** 3–7 days
+     - **red** over 7 days, which also blinks gently
+   - Each card has a matching coloured edge.
+   - Above the list: **Waiting for a price: 1 Under 1 day · 1 1–3 days · 1 3–7 days · 1 Over 7 days · Oldest: TMS-PR-… — 9 days.** Tap a count to see only those requests.
+   - Inside a request each item shows "⏳ waiting 2 days 2 h". Answered requests show "✓ Priced in 6 h".
+   - The time keeps counting while the page is open. It uses the server's clock, so a wrong phone clock doesn't change it.
+   - Engineers see this on their own requests.
+
+---
+
 # Update — 2 Dec (third): new look on every page, live tracking fixed, Dismiss on alerts fixed
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current). This upload also carries the "2 Dec (second)" changes below.

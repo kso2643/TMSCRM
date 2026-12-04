@@ -234,7 +234,15 @@
       '.pr-toast.in{opacity:1;transform:translate(-50%,0)}.pr-toast.err{background:#b91c1c}',
       '@keyframes prin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}',
       '@keyframes prpop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}',
-      '@media (prefers-reduced-motion:reduce){.pr-item,.pr-sugg{animation:none}.pr-rb,.pr-rh .chev,.pr-toast{transition:none}}'
+      '.pr-req[data-wait]{border-left:5px solid var(--wc,#e2e8f0)}',
+      '.pr-wait{display:inline-flex;align-items:center;gap:.3rem;padding:.16rem .55rem;border-radius:999px;font-size:.74rem;font-weight:700;color:#fff;background:var(--wc);white-space:nowrap;font-variant-numeric:tabular-nums}',
+      '.pr-wait.done{background:transparent;color:#475569;border:1px solid #cbd5e1;font-weight:600}.dark .pr-wait.done{color:#94a3b8;border-color:#475569}',
+      '.pr-wait[data-lv="3"]{animation:prPulse 1.8s ease-in-out infinite}@keyframes prPulse{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.45)}50%{box-shadow:0 0 0 5px rgba(220,38,38,0)}}',
+      '.pr-ages{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin:-.2rem 0 .7rem;font-size:.8rem;color:#475569}.dark .pr-ages{color:#94a3b8}',
+      '.pr-ages button{display:inline-flex;align-items:center;gap:.35rem;border:1px solid #e2e8f0;border-left:4px solid var(--wc);border-radius:.55rem;background:#fff;padding:.3rem .6rem;font-size:.8rem;cursor:pointer;color:inherit}',
+      '.pr-ages button b{font-size:.95rem}.pr-ages button.on{outline:2px solid var(--wc);outline-offset:1px}.dark .pr-ages button{background:#1e293b;border-color:#334155;border-left-color:var(--wc)}',
+      '.pr-item-wait{font-size:.72rem;font-weight:700;color:var(--wc);white-space:nowrap}',
+      '@media (prefers-reduced-motion:reduce){.pr-item,.pr-sugg,.pr-wait{animation:none}.pr-rb,.pr-rh .chev,.pr-toast{transition:none}}'
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -582,11 +590,13 @@
       api('GET', q).then(function (r) {
         listHost.style.opacity = '';
         canRespond = r.data.canRespond; canApprove = !!r.data.canApprove;
+        if (r.data.now && tms(r.data.now)) clockSkew = tms(r.data.now) - Date.now();
         // searching (or opened from an alert link) for a request that is already answered → show it under "All"
         if (state.search && !r.data.batches.length && state.filter !== 'ALL' && r.data.counts.OPEN + r.data.counts.DONE > 0) { state.filter = 'ALL'; load(); return; }
         var newCount = r.data.counts.OPEN;
         if (newCount !== state.openCount) { state.openCount = newCount; var tab = ROOT.querySelector('.pr-tab[data-tab="requests"]'); if (tab) { var n = tab.querySelector('.n'); if (newCount) { if (!n) { n = el('span', { class: 'n' }); tab.appendChild(n); } n.textContent = String(newCount); } else if (n) n.remove(); } }
         drawBar(r.data);
+        state.batches = r.data.batches;
         drawList(r.data.batches);
       }).catch(function (e) { listHost.style.opacity = ''; clear(listHost).appendChild(el('div', { class: 'pr-empty', text: e.message })); });
     }
@@ -611,6 +621,20 @@
     }
     function drawList(batches) {
       clear(listHost);
+      // how long requests have been waiting for a price — counts per age, tap to see only those
+      var waits = batches.map(function (b) { return waitOf(b); });
+      var open = waits.filter(function (w) { return w.waiting; });
+      if (open.length) {
+        var cnt = WAIT_LV.map(function () { return 0; });
+        open.forEach(function (w) { cnt[w.lv]++; });
+        var oldest = open.reduce(function (a, w) { return w.ms > a.ms ? w : a; }, open[0]);
+        var ob = batches[waits.indexOf(oldest)];
+        listHost.appendChild(el('div', { class: 'pr-ages', id: 'pr-ages' }, [el('span', { style: 'font-weight:600', text: 'Waiting for a price:' })].concat(WAIT_LV.map(function (L, i) {
+          return cnt[i] ? el('button', { type: 'button', class: state.waitLv === i ? 'on' : '', style: '--wc:' + L[1], 'data-wait-lv': String(i), onclick: function () { state.waitLv = state.waitLv === i ? null : i; drawList(state.batches); } }, [el('b', { text: String(cnt[i]) }), L[2]]) : null;
+        })).concat([el('span', { style: 'margin-left:auto', text: 'Oldest: ' + (ob.requestNo || 'request') + ' — ' + dur(oldest.ms) })])));
+        if (state.waitLv != null && !cnt[state.waitLv]) state.waitLv = null;
+      } else state.waitLv = null;
+      if (state.waitLv != null) batches = batches.filter(function (b, i) { return waits[i].waiting && waits[i].lv === state.waitLv; });
       if (!batches.length) {
         listHost.appendChild(el('div', { class: 'pr-card pr-empty' }, [
           el('p', { text: state.filter === 'OPEN' ? (isAdminTier ? 'Nothing waiting for an answer.' : 'You have no requests waiting.') : 'No price requests here yet.' }),
@@ -624,9 +648,46 @@
     load();
   }
 
+  // ── how long a request has waited for its price (v11.60) ──
+  var WAIT_LV = [[24, '#16a34a', 'Under 1 day'], [72, '#d97706', '1–3 days'], [168, '#ea580c', '3–7 days'], [1e9, '#dc2626', 'Over 7 days']];
+  var clockSkew = 0;   // server clock − this device's clock
+  function tms(s) { var t = Date.parse(String(s || '').replace(' ', 'T')); return isNaN(t) ? null : t; }
+  function nowMs() { return Date.now() + clockSkew; }
+  function dur(ms) {
+    var m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    if (m < 60) return m + ' min';
+    if (h < 24) return h + ' h' + (m % 60 && h < 6 ? ' ' + (m % 60) + ' min' : '');
+    if (d < 7) return d + (d === 1 ? ' day' : ' days') + (h % 24 ? ' ' + (h % 24) + ' h' : '');
+    return d + ' days';
+  }
+  function waitLevel(ms) { var h = ms / 36e5; for (var i = 0; i < WAIT_LV.length; i++) if (h < WAIT_LV[i][0]) return i; return WAIT_LV.length - 1; }
+  /** waiting since the oldest item still without a price; answered → how long it took */
+  function waitOf(b) {
+    var pend = b.items.filter(function (x) { return x.status === 'PENDING'; });
+    if (pend.length) {
+      var st = Math.min.apply(null, pend.map(function (x) { return tms(x.createdAt) || tms(b.createdAt) || nowMs(); }));
+      return { waiting: true, since: st, ms: nowMs() - st, lv: waitLevel(nowMs() - st) };
+    }
+    var s0 = Math.min.apply(null, b.items.map(function (x) { return tms(x.createdAt) || tms(b.createdAt) || nowMs(); }));
+    var e = Math.max.apply(null, b.items.map(function (x) { return tms(x.respondedAt) || 0; }));
+    return { waiting: false, ms: e > s0 ? e - s0 : null };
+  }
+  function waitPill(w) {
+    if (w.waiting) return el('span', { class: 'pr-wait', 'data-lv': String(w.lv), 'data-since': String(w.since), style: '--wc:' + WAIT_LV[w.lv][1], title: 'No price given yet — waiting since ' + new Date(w.since - clockSkew).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), text: '⏳ ' + dur(w.ms) });
+    return w.ms != null ? el('span', { class: 'pr-wait done', title: 'Time from the request to the price', text: '✓ Priced in ' + dur(w.ms) }) : null;
+  }
+  // the pills count on while the page is open
+  setInterval(function () {
+    document.querySelectorAll('.pr-wait[data-since]').forEach(function (p) {
+      var ms = nowMs() - Number(p.getAttribute('data-since')), lv = waitLevel(ms);
+      p.textContent = '⏳ ' + dur(ms); p.setAttribute('data-lv', String(lv)); p.style.setProperty('--wc', WAIT_LV[lv][1]);
+    });
+  }, 60000);
+
   function requestCard(b, reload) {
     var open = !!state.open[b.id];
-    var card = el('div', { class: 'pr-req' + (open ? ' open' : ''), 'data-id': b.id });
+    var W = waitOf(b);
+    var card = el('div', { class: 'pr-req' + (open ? ' open' : ''), 'data-id': b.id, 'data-wait': W.waiting ? String(W.lv) : null, style: W.waiting ? '--wc:' + WAIT_LV[W.lv][1] : null });
     var head = el('button', { class: 'pr-rh', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: function () {
       open = !open; state.open[b.id] = open;
       card.classList.toggle('open', open); head.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -638,6 +699,7 @@
         el('div', { class: 's', text: b.items.length + ' item' + (b.items.length === 1 ? '' : 's') + (isAdminTier ? ' · by ' + (b.requestedBy.name || '—') : '') + ' · ' + when(b.createdAt) + (b.value ? ' · target ' + money(b.value) : '') })
       ]),
       el('div', { style: 'display:flex;align-items:center;gap:.6rem' }, [
+        waitPill(W),
         b.counts.PENDING && b.counts.PENDING < b.items.length ? el('span', { class: 'pr-meta', text: b.counts.PENDING + ' pending' }) : null,
         (function () { var top = PRIO_KEYS.filter(function (k) { return b.items.some(function (x) { return x.priority === k; }); })[0]; return top && top !== 'NORMAL' && top !== 'LOW' ? prioBadge(top) : null; })(),
         badge(b.status), el('span', { class: 'chev', 'aria-hidden': 'true', text: '▸' })
@@ -704,6 +766,12 @@
       var tb = el('tbody');
       b.items.forEach(function (it, i) {
         var ansCell = el('td');
+        if (it.status === 'PENDING' && tms(it.createdAt)) {   // v11.60: this item's own wait
+          var iw = nowMs() - tms(it.createdAt), il = waitLevel(iw);
+          ansCell.appendChild(el('div', { class: 'pr-item-wait', 'data-item-wait': it.id, style: '--wc:' + WAIT_LV[il][1] + ';margin-bottom:.2rem', text: '⏳ waiting ' + dur(iw) }));
+        } else if (it.status !== 'PENDING' && tms(it.respondedAt) && tms(it.createdAt)) {
+          ansCell.appendChild(el('div', { class: 'pr-meta', 'data-item-took': it.id, style: 'margin-bottom:.2rem', text: 'Priced in ' + dur(tms(it.respondedAt) - tms(it.createdAt)) }));
+        }
         if (it.status !== 'PENDING' && !(canApprove && editing[it.id])) {
           ansCell.appendChild(badge(it.status));
           if (it.status === 'APPROVED') ansCell.appendChild(el('div', { style: 'margin-top:.25rem;font-weight:600', text: money(it.approvedPrice) + (it.approvedDiscount != null ? ' · ' + it.approvedDiscount + '% disc' : '') }));

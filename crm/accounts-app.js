@@ -96,7 +96,7 @@
   var PAY = { PAID: ['Paid', '#16a34a'], PARTIAL: ['Part paid', '#d97706'], UNPAID: ['Unpaid', '#2563eb'], OVERDUE: ['Overdue', '#dc2626'] };
   var MODES = ['NEFT', 'RTGS', 'IMPS', 'UPI', 'CHEQUE', 'CASH', 'CARD', 'OTHER'];
   var VTYPES = ['Journal', 'Contra', 'Credit Note', 'Debit Note', 'Expense', 'Salary', 'Other'];
-  var TABS = [['', 'Overview'], ['outstanding', 'Outstanding'], ['invoices', 'Invoices'], ['receipts', 'Receipts'], ['bills', 'Vendor bills'], ['payments', 'Vendor payments'], ['tally', 'Tally works'], ['vouchers', 'Vouchers'], ['claims', 'Staff claims']];
+  var TABS = [['', 'Overview'], ['outstanding', 'Outstanding'], ['ageing', 'Outstanding days'], ['invoices', 'Invoices'], ['receipts', 'Receipts'], ['bills', 'Vendor bills'], ['payments', 'Vendor payments'], ['tally', 'Tally works'], ['vouchers', 'Vouchers'], ['claims', 'Staff claims']];
 
   function injectCss() {
     if (document.getElementById('ac-css')) return;
@@ -145,6 +145,21 @@
       '.ac-qs{position:relative}.ac-sugg{position:absolute;left:0;right:0;top:100%;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:.5rem;box-shadow:0 10px 28px rgba(0,0,0,.18);max-height:240px;overflow:auto}',
       '.ac-sugg button{display:block;width:100%;text-align:left;border:0;background:none;padding:.42rem .6rem;cursor:pointer;font-size:.82rem;color:#0f172a}.ac-sugg button:hover{background:#eff6ff}.ac-sugg small{color:#64748b}',
       '.dark .ac-sugg{background:#1e293b;border-color:#334155}.dark .ac-sugg button{color:#e2e8f0}',
+      '.ag-side{display:inline-flex;border:1px solid #cbd5e1;border-radius:.6rem;overflow:hidden}.ag-side button{border:0;background:#fff;padding:.45rem .85rem;font-size:.84rem;font-weight:600;color:#475569;cursor:pointer}',
+      '.ag-side button.on{background:#1e3a8a;color:#fff}.dark .ag-side{border-color:#334155}.dark .ag-side button{background:#1e293b;color:#cbd5e1}.dark .ag-side button.on{background:#2563eb;color:#fff}',
+      '.ag-drop{border:2px dashed #cbd5e1;border-radius:.9rem;padding:1.4rem 1rem;text-align:center;color:#475569;transition:border-color .15s,background .15s}.ag-drop.over{border-color:#2563eb;background:#eff6ff}',
+      '.ag-drop b{display:block;font-size:1rem;color:#0f172a;margin-bottom:.25rem}.dark .ag-drop b{color:#e2e8f0}.dark .ag-drop{border-color:#334155;color:#94a3b8}.dark .ag-drop.over{background:#172554}',
+      '.ag-drop .ac-bar{justify-content:center;margin:.8rem 0 0}.ag-help{font-size:.78rem;color:#64748b;margin:.5rem 0 0}',
+      '.ag-meta{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center;font-size:.8rem;color:#475569;margin-bottom:.8rem}.ag-meta .sp{flex:1}.dark .ag-meta{color:#94a3b8}',
+      '.ag-stack{display:flex;height:16px;border-radius:999px;overflow:hidden;background:#f1f5f9;margin:.2rem 0 .7rem}.dark .ag-stack{background:#0f172a}.ag-stack i{display:block;height:100%}',
+      '.ag-bk{display:grid;grid-template-columns:repeat(5,1fr);gap:.5rem}@media (max-width:640px){.ag-bk{grid-template-columns:repeat(2,1fr)}}',
+      '.ag-bk button{border:1px solid #e2e8f0;border-left:5px solid var(--c);border-radius:.6rem;background:#fff;padding:.5rem .6rem;text-align:left;cursor:pointer;color:inherit}',
+      '.ag-bk button.on{outline:2px solid var(--c);outline-offset:1px}.dark .ag-bk button{background:#1e293b;border-color:#334155;border-left-color:var(--c)}',
+      '.ag-bk span{display:block;font-size:.72rem;font-weight:700;color:var(--c);text-transform:uppercase;letter-spacing:.03em}.ag-bk b{display:block;font-size:1.02rem;font-variant-numeric:tabular-nums;margin-top:.1rem}.ag-bk small{color:#64748b;font-size:.72rem}',
+      '.ag-mini{display:flex;width:90px;height:8px;border-radius:999px;overflow:hidden;background:#f1f5f9}.ag-mini i{display:block;height:100%}.dark .ag-mini{background:#0f172a}',
+      '.ag-days{display:inline-block;min-width:4.2rem;text-align:center;padding:.12rem .45rem;border-radius:999px;font-size:.74rem;font-weight:700;color:#fff;background:var(--c);white-space:nowrap}',
+      '.ag-tbl td.z{color:#cbd5e1}.dark .ag-tbl td.z{color:#475569}.ag-tbl tr.pr{cursor:pointer}.ag-tbl tr.pr:hover td{background:rgba(148,163,184,.08)}',
+      '@media (max-width:640px){.ag-tbl .hm{display:none}#ag-kpis{grid-template-columns:1fr 1fr;gap:.5rem}#ag-kpis .ac-kpi{padding:.6rem .7rem}#ag-kpis .ac-kpi b{font-size:1.1rem}}',
       '.ac-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,12px);opacity:0;z-index:2147483600;background:#0f766e;color:#fff;padding:.65rem 1rem;border-radius:.6rem;font-size:.85rem;transition:opacity .25s,transform .25s;max-width:90vw}',
       '.ac-toast.in{opacity:1;transform:translate(-50%,0)}.ac-toast.err{background:#b91c1c}'
     ].join('\n');
@@ -167,6 +182,7 @@
     else if (h === 'tally') tally();
     else if (h === 'claims') claims();
     else if (h === 'outstanding') outstanding();
+    else if (h === 'ageing') ageing();
     else entries(Object.keys(KIND).filter(function (k) { return KIND[k].hash === h; })[0]);
   }
 
@@ -188,6 +204,7 @@
         kpi('Customers owe us', T.receivable, T.receivableOverdue ? short(T.receivableOverdue) + ' overdue' : 'Nothing overdue', T.receivableOverdue > 0, 'cust'),
         kpi('We owe suppliers', T.payable, T.payableOverdue ? short(T.payableOverdue) + ' overdue' : (T.openPo ? short(T.openPo) + ' more on POs not billed yet' : 'Nothing overdue'), T.payableOverdue > 0, 'sup')
       ]));
+      body.appendChild(el('p', { style: 'margin:-.4rem 0 .9rem;font-size:.82rem' }, ['Have the list from Tally? ', el('a', { href: '#/ageing', 'data-ag-link': '1', style: 'font-weight:600', text: '📅 Upload it in Outstanding days →' }), ' — every bill with its days outstanding, 0–30 / 31–60 / 61–90 / 91–180 / 180+ days.']));
       var list = side === 'cust' ? d.customers : d.suppliers;
       var head = side === 'cust'
         ? ['Customer', 'Invoices', 'Outstanding', 'Overdue', 'Oldest due', '']
@@ -242,6 +259,145 @@
       });
       t.appendChild(b);
       td.appendChild(t);
+    }
+    load();
+  }
+
+  // ── outstanding by days (v11.60): the pending-bills list from Tally / Excel / JSON, counted to today ──
+  var AG_COL = ['#16a34a', '#ca8a04', '#ea580c', '#dc2626', '#7f1d1d'];
+  function ageing() {
+    var side = (function () { try { return sessionStorage.getItem('ac-ag-side') || 'CUST'; } catch (e) { return 'CUST'; } })();
+    var q = '', sort = 'days', bucket = -1, openP = {}, D = null;
+    var credit = (function () { try { return localStorage.getItem('ac-ag-credit') || '30'; } catch (e) { return '30'; } })();
+    var file = el('input', { type: 'file', accept: '.xlsx,.csv,.json,.xml,.txt', style: 'display:none', 'data-ag-file': '1', onchange: function () { if (file.files[0]) send(file.files[0]); file.value = ''; } });
+    function load() {
+      clear(body).appendChild(el('div', { class: 'ac-empty', text: 'Loading…' }));
+      api('GET', '/accounts/ageing?side=' + side).then(function (j) { D = j.data; draw(); }).catch(function (e) { clear(body).appendChild(el('div', { class: 'ac-empty', text: e.message })); });
+    }
+    function send(f) {
+      if (f.size > 20 * 1024 * 1024) { toast('The file is too big (over 20 MB).', 'err'); return; }
+      var fd = new FormData(); fd.append('file', f); fd.append('side', side); fd.append('creditDays', credit);
+      var b = body.querySelector('[data-ag-upload]'); if (b) { b.disabled = true; b.textContent = 'Reading the file…'; }
+      api('POST', '/accounts/ageing/upload', fd).then(function (j) {
+        D = j.data; bucket = -1; openP = {};
+        toast('Read ' + D.totals.bills + ' bills for ' + D.totals.parties + (side === 'CUST' ? ' customers' : ' suppliers') + (D.upload.skipped ? ' · ' + D.upload.skipped + ' total / heading rows left out' : ''));
+        draw();
+      }).catch(function (e) { toast(e.message, 'err'); draw(); });
+    }
+    function sideBox() {
+      return el('div', { class: 'ag-side', role: 'tablist' }, [['CUST', 'Customers owe us'], ['SUP', 'We owe suppliers']].map(function (o) {
+        return el('button', { type: 'button', class: side === o[0] ? 'on' : '', 'data-ag-side': o[0], onclick: function () { if (side === o[0]) return; side = o[0]; try { sessionStorage.setItem('ac-ag-side', side); } catch (e) {} bucket = -1; q = ''; load(); } }, [o[1]]);
+      }));
+    }
+    function creditBox() {
+      var i = el('input', { type: 'number', min: '0', max: '365', value: credit, style: 'width:70px', 'aria-label': 'Credit days', 'data-ag-credit': '1', onchange: function () { credit = String(Math.max(0, Math.min(365, parseInt(i.value, 10) || 0))); i.value = credit; try { localStorage.setItem('ac-ag-credit', credit); } catch (e) {} } });
+      return el('label', { style: 'font-size:.8rem;color:#64748b;display:inline-flex;align-items:center;gap:.35rem', title: 'Used only for bills that have no due date in the file' }, ['Credit days (no due date)', i]);
+    }
+    function dropZone(small) {
+      var z = el('div', { class: 'ag-drop', 'data-ag-drop': '1' }, [
+        el('b', { text: small ? 'Upload a newer file' : 'Upload the pending bills from Tally' }),
+        el('div', { text: 'Excel (.xlsx), CSV, JSON or XML — drop the file here or choose it.' }),
+        el('div', { class: 'ac-bar' }, [
+          el('button', { class: 'ac-btn pri', type: 'button', 'data-ag-upload': '1', text: '⤒ Choose file', onclick: function () { file.click(); } }),
+          el('button', { class: 'ac-btn', type: 'button', text: '⤓ Template', onclick: function () { download('/accounts/ageing/template'); } }),
+          creditBox()
+        ]),
+        small ? null : el('p', { class: 'ag-help', text: 'Tally: Display → Statements of Accounts → Outstandings → ' + (side === 'CUST' ? 'Receivables' : 'Payables') + ' → Export (Excel or JSON / XML). Any other list works too if it has the party, bill no, bill date, due date and pending amount — one row per bill.' })
+      ]);
+      ['dragenter', 'dragover'].forEach(function (ev) { z.addEventListener(ev, function (e) { e.preventDefault(); z.classList.add('over'); }); });
+      ['dragleave', 'drop'].forEach(function (ev) { z.addEventListener(ev, function (e) { e.preventDefault(); z.classList.remove('over'); }); });
+      z.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files[0]; if (f) send(f); });
+      return z;
+    }
+    function draw() {
+      clear(body);
+      body.appendChild(file);
+      var U = D.upload;
+      body.appendChild(el('div', { class: 'ac-bar' }, [sideBox(), el('span', { class: 'sp' }),
+        U ? el('button', { class: 'ac-btn', type: 'button', 'data-ag-export': '1', text: '⤓ Excel report', onclick: function () { download('/accounts/ageing/export?side=' + side); } }) : null]));
+      if (!U) {
+        body.appendChild(el('div', { class: 'ac-card' }, [el('h2', { text: side === 'CUST' ? 'Customer outstanding by days' : 'Supplier outstanding by days' }), dropZone(false)]));
+        return;
+      }
+      var T = D.totals;
+      body.appendChild(el('div', { class: 'ag-meta', id: 'ag-meta' }, [
+        el('span', {}, ['📄 ', el('b', { text: U.fileName || 'file' })]),
+        el('span', { text: U.rowCount + ' bills · uploaded ' + dmy(U.uploadedAt) + ', ' + new Date(String(U.uploadedAt).replace(' ', 'T')).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) + (U.uploadedByName ? ' by ' + U.uploadedByName : '') }),
+        el('span', { style: 'color:#0f766e;font-weight:600', text: 'Days counted to today, ' + dmy(D.today) }),
+        el('span', { class: 'sp' }),
+        el('button', { class: 'ac-btn sm', type: 'button', 'data-ag-new': '1', text: '⤒ Upload newer file', onclick: function () { file.click(); } }),
+        el('button', { class: 'ac-btn sm red', type: 'button', text: 'Clear', onclick: function () {
+          if (!confirm('Remove this uploaded list?')) return;
+          api('DELETE', '/accounts/ageing?side=' + side).then(load).catch(function (e) { toast(e.message, 'err'); });
+        } })
+      ]));
+      var ago = Math.round((new Date(D.today) - new Date(U.asOn)) / 864e5);
+      if (ago >= 7) body.appendChild(el('p', { class: 'ac-note', style: 'margin:-.4rem 0 .8rem;font-size:.8rem;color:#b45309', text: '⚠ This list is ' + ago + ' days old — payments received since then are not in it. Upload a fresh export from Tally.' }));
+      function kpi(label, val, sub, bad) { return el('div', { class: 'ac-kpi', style: 'cursor:default' }, [el('span', { text: label }), el('b', { text: val }), sub ? el('small', { class: bad ? 'bad' : '', text: sub }) : null]); }
+      var over90 = T.buckets[3] + T.buckets[4];
+      body.appendChild(el('div', { class: 'ac-kpis', id: 'ag-kpis' }, [
+        kpi(side === 'CUST' ? 'Customers owe us' : 'We owe suppliers', short(T.amount), T.parties + (side === 'CUST' ? ' customers · ' : ' suppliers · ') + T.bills + ' bills' + (T.credit ? ' · ' + short(-T.credit) + ' credit notes' : '')),
+        kpi('Overdue', short(T.overdue), T.amount > 0 ? Math.round(T.overdue / T.amount * 100) + '% of the total' : '', T.overdue > 0),
+        kpi('Average days', T.avgDays == null ? '—' : T.avgDays + ' days', 'by amount, from the bill date'),
+        kpi('Over 90 days', short(over90), T.maxDays != null ? 'Oldest bill ' + T.maxDays + ' days' : '', over90 > 0)
+      ]));
+      // the days split: one bar + five boxes (click a box → only those parties)
+      var pos = T.buckets.reduce(function (a, b) { return a + b; }, 0) || 1;
+      var card = el('div', { class: 'ac-card', id: 'ag-buckets' }, [el('h2', {}, ['Outstanding by days', el('small', { style: 'font-weight:500;color:#64748b;font-size:.78rem', text: 'from the bill date · tap a box to see only those' })]),
+        el('div', { class: 'ag-stack', role: 'img', 'aria-label': 'Outstanding split by days' }, T.buckets.map(function (v, i) { return v > 0 ? el('i', { style: 'width:' + (v / pos * 100).toFixed(2) + '%;background:' + AG_COL[i], title: D.buckets[i] + ' days: ' + money(v) }) : null; })),
+        el('div', { class: 'ag-bk' }, T.buckets.map(function (v, i) {
+          return el('button', { type: 'button', class: bucket === i ? 'on' : '', style: '--c:' + AG_COL[i], 'data-ag-bucket': String(i), onclick: function () { bucket = bucket === i ? -1 : i; draw(); } },
+            [el('span', { text: D.buckets[i] + ' days' }), el('b', { text: short(v) }), el('small', { text: Math.round(v / pos * 100) + '%' })]);
+        }))]);
+      body.appendChild(card);
+      // party list
+      var list = D.parties.filter(function (p) { return (!q || p.party.toLowerCase().indexOf(q) !== -1) && (bucket < 0 || p.buckets[bucket] > 0); });
+      list.sort(sort === 'amt' ? function (a, b) { return b.amount - a.amount; } : sort === 'name' ? function (a, b) { return a.party.localeCompare(b.party); } : function (a, b) { return b.maxDays - a.maxDays || b.amount - a.amount; });
+      var sch = el('input', { type: 'search', placeholder: 'Search ' + (side === 'CUST' ? 'customer' : 'supplier') + '…', value: q, 'data-ag-search': '1' });
+      var tmr; sch.addEventListener('input', function () { clearTimeout(tmr); tmr = setTimeout(function () { q = sch.value.trim().toLowerCase(); draw(); var n = body.querySelector('[data-ag-search]'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); });
+      var so = el('select', { 'aria-label': 'Sort', onchange: function () { sort = so.value; draw(); } }, [['days', 'Oldest bill first'], ['amt', 'Biggest amount first'], ['name', 'A → Z']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+      so.value = sort;
+      var tb = el('tbody');
+      if (!list.length) tb.appendChild(el('tr', {}, [el('td', { colspan: '10', class: 'ac-empty', text: 'Nothing here.' })]));
+      list.forEach(function (p) {
+        var k = p.party, open = !!openP[k];
+        var det = el('tr', { style: open ? '' : 'display:none', 'data-ag-detail': k }, [el('td', { colspan: '10', style: 'background:rgba(148,163,184,.08);padding:.4rem .8rem' })]);
+        var tot = p.buckets.reduce(function (a, b) { return a + b; }, 0) || 1;
+        var tr = el('tr', { class: 'pr', 'data-ag-party': k, onclick: function () { open = !open; openP[k] = open; det.style.display = open ? '' : 'none'; tr.lastChild.textContent = open ? '▾' : '▸'; if (open && !det.firstChild.firstChild) bills(det.firstChild, p); } }, [
+          el('td', {}, [el('b', { text: p.party }), p.customerId ? el('a', { href: '/customers/detail/?id=' + encodeURIComponent(p.customerId), style: 'margin-left:.35rem;font-size:.75rem', title: 'Open the customer', onclick: function (e) { e.stopPropagation(); }, text: '↗' }) : null,
+            el('div', { class: 'ag-mini', style: 'margin-top:.25rem' }, p.buckets.map(function (v, i) { return v > 0 ? el('i', { style: 'width:' + (v / tot * 100).toFixed(1) + '%;background:' + AG_COL[i] }) : null; }))]),
+          el('td', { class: 'n hm', text: String(p.bills.length) }),
+          el('td', { class: 'n' }, [el('b', { text: money(p.amount) })])
+        ].concat(p.buckets.map(function (v, i) { return el('td', { class: 'n hm' + (v ? '' : ' z'), style: v && i >= 3 ? 'color:' + AG_COL[i] + ';font-weight:600' : '', text: v ? money(v) : '—' }); }))
+         .concat([el('td', { class: 'n' }, [el('span', { class: 'ag-days', style: '--c:' + AG_COL[p.bills.length ? bucketOf(p.maxDays) : 0], text: p.maxDays + ' days' })]), el('td', { class: 'n', text: open ? '▾' : '▸' })]));
+        tb.appendChild(tr); tb.appendChild(det);
+        if (open) bills(det.firstChild, p);
+      });
+      var foot = el('tfoot', {}, [el('tr', {}, [el('td', { text: 'Total (' + list.length + ')' }), el('td', { class: 'n hm', text: String(list.reduce(function (a, p) { return a + p.bills.length; }, 0)) }),
+        el('td', { class: 'n', text: money(list.reduce(function (a, p) { return a + p.amount; }, 0)) })].concat([0, 1, 2, 3, 4].map(function (i) { return el('td', { class: 'n hm', text: money(list.reduce(function (a, p) { return a + p.buckets[i]; }, 0)) }); })).concat([el('td'), el('td')]))]);
+      body.appendChild(el('div', { class: 'ac-card' }, [
+        el('h2', {}, [(side === 'CUST' ? 'Customer-wise' : 'Supplier-wise') + (bucket >= 0 ? ' — with bills ' + D.buckets[bucket] + ' days old' : ''), bucket >= 0 ? el('button', { class: 'ac-btn sm', type: 'button', text: '✕ Show all', onclick: function () { bucket = -1; draw(); } }) : null]),
+        el('div', { class: 'ac-bar' }, [sch, so]),
+        el('div', { class: 'ac-tw' }, [el('table', { class: 'ac-table ag-tbl', id: 'ag-table' }, [
+          el('thead', {}, [el('tr', {}, [el('th', { text: side === 'CUST' ? 'Customer' : 'Supplier' }), el('th', { class: 'n hm', text: 'Bills' }), el('th', { class: 'n', text: 'Outstanding' })]
+            .concat(D.buckets.map(function (b) { return el('th', { class: 'n hm', text: b + ' d' }); })).concat([el('th', { class: 'n', text: 'Oldest' }), el('th')]))]), tb, foot])])
+      ]));
+      body.appendChild(dropZone(true));
+    }
+    function bucketOf(d) { return d <= 30 ? 0 : d <= 60 ? 1 : d <= 90 ? 2 : d <= 180 ? 3 : 4; }
+    function bills(td, p) {
+      clear(td);
+      var tb = el('tbody');
+      p.bills.forEach(function (b) {
+        tb.appendChild(el('tr', { 'data-ag-bill': b.billNo || '' }, [
+          el('td', { text: b.billNo || '—' }), el('td', { class: 'd', text: b.billDate ? dmy(b.billDate) : '—' }),
+          el('td', { class: 'd' }, [b.dueUsed ? dmy(b.dueUsed) : '—', b.dueGuessed ? el('small', { class: 'sub', title: 'No due date in the file — bill date + ' + D.upload.creditDays + ' days', text: ' (+' + D.upload.creditDays + 'd)' }) : null]),
+          el('td', { class: 'n', style: b.amount < 0 ? 'color:#0f766e' : '', text: money(b.amount) + (b.amount < 0 ? ' credit' : '') }),
+          el('td', { class: 'n' }, [b.amount < 0 || b.ageDays == null ? el('span', { class: 'sub', text: '—' }) : el('span', { class: 'ag-days', style: '--c:' + AG_COL[b.bucket], text: b.ageDays + ' days' })]),
+          el('td', { class: 'n', style: b.overdueDays > 0 && b.amount > 0 ? 'color:#b91c1c;font-weight:600' : 'color:#64748b', text: b.amount < 0 ? '' : b.overdueDays > 0 ? b.overdueDays + ' days overdue' : b.overdueDays === 0 ? 'Not yet due' : '—' })
+        ]));
+      });
+      td.appendChild(el('table', { class: 'ac-table', style: 'margin:0' }, [el('thead', {}, [el('tr', {}, ['Bill no', 'Bill date', 'Due date', 'Pending', 'Days outstanding', 'Overdue'].map(function (h, i) { return el('th', { class: i >= 3 ? 'n' : '', text: h }); }))]), tb]));
     }
     load();
   }

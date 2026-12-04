@@ -102,6 +102,7 @@ require __DIR__ . '/controllers/RegularItemController.php';
 require __DIR__ . '/controllers/PurchaseOrderController.php';
 require __DIR__ . '/controllers/MdDeskController.php';
 require __DIR__ . '/controllers/AccountsController.php';
+require __DIR__ . '/controllers/AgeingController.php';
 require __DIR__ . '/controllers/SupplierQuoteController.php';
 require __DIR__ . '/controllers/CatalogController.php';
 require __DIR__ . '/controllers/OptionController.php';
@@ -773,6 +774,17 @@ try {
             $method === 'GET'    && $c1 !== '' && $c2 === 'files' && $c3 !== '' => $ctrl->downloadFile($c1, $c3),
             $method === 'DELETE' && $c1 !== '' && $c2 === 'files' && $c3 !== '' => $ctrl->deleteFile($c1, $c3),
             $method === 'DELETE' && $c1 !== '' && $c2 === ''      => $ctrl->delete($c1),
+            default => sendError('Route not found', 404),
+        };
+    }
+    elseif ($c0 === 'accounts' && $c1 === 'ageing') {
+        $ctrl = new AgeingController();
+        match (true) {
+            $method === 'GET'    && $c2 === ''         => $ctrl->show(),
+            $method === 'POST'   && $c2 === 'upload'   => $ctrl->upload(),
+            $method === 'GET'    && $c2 === 'template' => $ctrl->template(),
+            $method === 'GET'    && $c2 === 'export'   => $ctrl->export(),
+            $method === 'DELETE' && $c2 === ''         => $ctrl->clear(),
             default => sendError('Route not found', 404),
         };
     }
