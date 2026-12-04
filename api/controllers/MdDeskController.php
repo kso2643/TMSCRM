@@ -120,9 +120,10 @@ $tail"],
             $c = db()->prepare('SELECT id, companyName, address, location, contactPerson FROM `Customer` WHERE companyName=? LIMIT 1'); $c->execute([$r['customerName']]); $cust = $c->fetch() ?: null;
         }
         $lines = $r['items'] ?: ($r['itemCode'] || $r['productName'] ? [['itemCode' => $r['itemCode'], 'productName' => $r['productName'], 'quantity' => null, 'price' => $r['price'], 'discount' => $r['discount']]] : []);
-        $items = array_map(fn($l) => ['itemCode' => $l['itemCode'] ?? '', 'productName' => $l['productName'] ?? '', 'brand' => $l['supplier'] ?? '', 'quantity' => $l['quantity'] ?? null,
-            'approvedPrice' => $l['price'] ?? null, 'approvedDiscount' => $l['discount'] ?? 0, 'leadTime' => $l['leadTime'] ?? ''], $lines);
-        sendSuccess(['deskNo' => $r['deskNo'], 'title' => $r['title'], 'type' => $r['type'], 'quotationNo' => $r['quotationNo'],
+        // v11.63: the brand is the item's brand (it used to send the supplier); lead time → the quotation's Delivery
+        $items = array_map(fn($l) => ['itemCode' => $l['itemCode'] ?? '', 'productName' => $l['productName'] ?? '', 'brand' => (string) ($l['brand'] ?? ''),   // never the supplier — this goes to the customer
+            'quantity' => $l['quantity'] ?? null, 'approvedPrice' => $l['price'] ?? null, 'approvedDiscount' => $l['discount'] ?? 0, 'leadTime' => $l['leadTime'] ?? ''], $lines);
+        sendSuccess(['deskNo' => $r['deskNo'], 'title' => $r['title'], 'type' => $r['type'], 'quotationNo' => $r['quotationNo'], 'firm' => $r['firm'] ?? null, 'details' => $r['details'] ?? '',
             'customer' => $cust ?: ($r['customerName'] ? ['id' => null, 'companyName' => $r['customerName']] : null), 'items' => $items, 'pending' => 0, 'rejected' => 0]);
     }
 
@@ -308,10 +309,10 @@ $tail"],
         $s->execute([$id]);
         $q = $s->fetch();
         if (!$q) sendError('Quotation not found.', 404);
-        $i = db()->prepare('SELECT qi.itemCode, qi.productName, qi.quantity, qi.unitPrice, qi.discount, qi.netPrice, p.brand FROM `QuotationItem` qi LEFT JOIN `Product` p ON p.id=qi.productId WHERE qi.quotationId=? ORDER BY qi.sortOrder, qi.createdAt');
+        $i = db()->prepare('SELECT qi.itemCode, qi.productName, qi.quantity, qi.unitPrice, qi.discount, qi.netPrice, qi.delivery, p.brand FROM `QuotationItem` qi LEFT JOIN `Product` p ON p.id=qi.productId WHERE qi.quotationId=? ORDER BY qi.sortOrder, qi.createdAt');
         $i->execute([$id]);
         $items = array_map(fn($r) => ['itemCode' => $r['itemCode'], 'productName' => $r['productName'], 'brand' => (string) ($r['brand'] ?? ''), 'quantity' => (float) $r['quantity'],
-            'price' => (float) $r['unitPrice'], 'discount' => (float) $r['discount'], 'net' => (float) $r['netPrice']], $i->fetchAll());
+            'price' => (float) $r['unitPrice'], 'discount' => (float) $r['discount'], 'net' => (float) $r['netPrice'], 'leadTime' => (string) ($r['delivery'] ?? '')], $i->fetchAll());
         $q['totalAmount'] = (float) $q['totalAmount'];
         sendSuccess(['quotation' => $q, 'items' => $items]);
     }

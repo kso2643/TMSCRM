@@ -370,7 +370,7 @@
   }
   function linesEditor(ctx) {
     var wrap = el('div', { class: 'md-f w' });
-    function blank() { return { itemCode: '', productName: '', brand: '', quantity: '', price: '', discount: '', supplier: '' }; }
+    function blank() { return { itemCode: '', productName: '', brand: '', quantity: '', price: '', discount: '', supplier: '', leadTime: '' }; }
     if (!ctx.lines || !ctx.lines.length) ctx.lines = [blank()];
     function net(l) { var p = parseFloat(l.price), d = parseFloat(l.discount) || 0; return isNaN(p) ? null : Math.round(p * (1 - d / 100) * 100) / 100; }
     function draw() {
@@ -407,9 +407,11 @@
         tb.appendChild(el('div', { class: 'md-line', 'data-row': String(i) }, [
           el('div', { class: 'md-l1' }, [el('span', { class: 'md-ln', text: String(i + 1) }), el('div', { class: 'md-qs', style: 'flex:0 0 38%' }, [code, sg]), prod,
             el('button', { type: 'button', class: 'md-btn sm red', title: 'Remove item', text: '✕', onclick: function () { ctx.lines.splice(i, 1); if (!ctx.lines.length) ctx.lines.push(blank()); draw(); if (ctx.onTotal) ctx.onTotal(); } })]),
-          el('div', { class: 'md-l2', style: 'grid-template-columns:' + (ctx.getPrice ? '1fr 1fr' : '1fr') }, [
+          el('div', { class: 'md-l2', style: 'grid-template-columns:' + (ctx.getPrice ? '1fr 1fr 1fr' : '1fr 1fr') }, [
             el('label', {}, [ctx.getPrice ? 'Brand' : 'Brand *', brandSelect(l, null, Object.assign({ 'data-line': String(i), 'aria-label': 'Brand of item ' + (i + 1) }, ctx.getPrice ? {} : { 'data-required': '1' }))]),
-            ctx.getPrice ? el('label', {}, ['Supplier (optional)', f('supplier', 'Supplier / vendor to ask')]) : null]),
+            ctx.getPrice ? el('label', {}, ['Supplier (optional)', f('supplier', 'Supplier / vendor to ask')]) : null,
+            // v11.63: lead time per item → the quotation's Delivery column
+            el('label', {}, [ctx.getPrice ? 'Lead time (optional)' : 'Lead time', f('leadTime', 'e.g. 2 weeks / Ex-stock', { 'aria-label': 'Lead time of item ' + (i + 1), list: 'md-lead-list' })])]),
           el('div', { class: 'md-l2' }, [
             el('label', {}, ['Qty', f('quantity', 'Qty', { type: 'number', min: '0', step: 'any', inputmode: 'decimal' })]),
             el('label', {}, ['Price ₹', f('price', '0.00', { type: 'number', min: '0', step: '0.01', inputmode: 'decimal' })]),
@@ -419,6 +421,7 @@
         ]));
       });
       wrap.appendChild(tb);
+      if (!document.getElementById('md-lead-list')) document.body.appendChild(el('datalist', { id: 'md-lead-list' }, ['Ex-stock', '1 week', '2 weeks', '3–4 weeks', '4–6 weeks', '6–8 weeks', '8–10 weeks', '10–12 weeks'].map(function (x) { return el('option', { value: x }); })));
       wrap.appendChild(el('button', { type: 'button', class: 'md-btn sm', id: 'md-add-line', text: '+ Add item', onclick: function () { ctx.lines.push(blank()); draw(); var r = wrap.querySelectorAll('[data-k=itemCode]'); r[r.length - 1].focus(); } }));
     }
     ctx.redraw = draw;
@@ -451,7 +454,7 @@
     var qid = null;
     function copyQuote(q) {
       api('GET', '/md-desk/quotations/' + encodeURIComponent(q.id)).then(function (j) {
-        ctx.lines = j.data.items.map(function (x) { return { itemCode: x.itemCode || '', productName: x.productName || '', brand: x.brand || '', quantity: x.quantity || '', price: x.price || '', discount: x.discount || '' }; });
+        ctx.lines = j.data.items.map(function (x) { return { itemCode: x.itemCode || '', productName: x.productName || '', brand: x.brand || '', quantity: x.quantity || '', price: x.price || '', discount: x.discount || '', leadTime: x.leadTime || '' }; });
         if (!ctx.lines.length) ctx.lines = null;
         qid = q.id;
         if (inp.quotationNo) inp.quotationNo.value = q.quotationNumber || '';
@@ -712,20 +715,21 @@
         var gp = i.type === 'PRICE', itemsBox = el('div', { style: 'overflow-x:auto' });
         var drawItems = function () {
           clear(itemsBox).appendChild(el('table', { class: 'md-qtable', id: 'md-items' }, [
-            el('thead', {}, [el('tr', {}, ['#', 'Item code', 'Product', 'Brand', gp ? 'Supplier' : null, 'Qty', 'Price', 'Disc %', 'Net', gp ? 'Lead time' : null].filter(function (h) { return h !== null; }).map(function (h) { return el('th', { class: /Qty|Price|Disc|Net/.test(h) ? 'md-n' : '', text: h }); }))]),
+            el('thead', {}, [el('tr', {}, ['#', 'Item code', 'Product', 'Brand', gp ? 'Supplier' : null, 'Qty', 'Price', 'Disc %', 'Net', 'Lead time'].filter(function (h) { return h !== null; }).map(function (h) { return el('th', { class: /Qty|Price|Disc|Net/.test(h) ? 'md-n' : '', text: h }); }))]),
             el('tbody', {}, i.items.map(function (l, k) {
               return el('tr', {}, [el('td', { text: String(k + 1) }), el('td', {}, [el('b', { text: l.itemCode || '—' })]), el('td', { text: l.productName || '' }),
                 el('td', { 'data-brand': l.brand || '', text: l.brand || '—' }),
                 gp ? el('td', { text: l.supplier || '—' }) : null,
                 el('td', { class: 'md-n', text: l.quantity != null ? String(l.quantity) : '—' }), el('td', { class: 'md-n', text: l.price != null ? money(l.price) : (gp ? '⏳ pending' : '—') }),
                 el('td', { class: 'md-n', text: l.discount != null ? Number(l.discount) + ' %' : '—' }), el('td', { class: 'md-n' }, [el('b', { text: money(l.net) })]),
-                gp ? el('td', { text: l.leadTime || '—' }) : null]);
+                el('td', { 'data-lead': l.leadTime || '', text: l.leadTime || '—' })]);
             }))
           ]));
           if (gp && canWork) itemsBox.appendChild(el('div', { class: 'md-acts', style: 'justify-content:flex-start' }, [el('button', { type: 'button', class: 'md-btn grn sm', id: 'md-fill-prices', text: '💰 Enter supplier prices', onclick: editPrices })]));
           if (i.type === 'QUOTATION' && canWork) itemsBox.appendChild(el('div', { class: 'md-acts', style: 'justify-content:flex-start' }, [
             el('button', { type: 'button', class: 'md-btn sm', id: 'md-edit-items', text: '✎ Edit items', onclick: editQuoteItems }),
-            i.deskNo ? el('span', { class: 'md-sub', text: 'On the Quotations page type ' + i.deskNo + ' in "Price request / approval no." to load these items.' }) : null]));
+            i.deskNo ? el('a', { class: 'md-btn sm pri', id: 'md-make-quote', href: '/quotations/?desk=' + encodeURIComponent(i.deskNo), style: 'text-decoration:none', text: '📄 Make ' + (i.firm || '') + ' quotation' }) : null,
+            i.deskNo ? el('span', { class: 'md-sub', text: 'Opens the ' + (i.firm || 'TMS / APJ') + ' quotation with the customer and every item (price, discount, lead time) filled in. Or type ' + i.deskNo + ' in "CEO Desk / price request no." on the Quotations page.' }) : null]));
         };
         /* Quotation: change code, product, qty, price, discount; add / remove lines */
         var editQuoteItems = function () {
@@ -734,12 +738,13 @@
             clear(itemsBox);
             function inp(r, k, attrs) { var x = el('input', Object.assign({ value: r[k] == null ? '' : String(r[k]), 'data-qe': k }, attrs || {})); x.oninput = function () { r[k] = x.value; }; return x; }
             itemsBox.appendChild(el('table', { class: 'md-gp', id: 'md-qe' }, [
-              el('thead', {}, [el('tr', {}, ['Item code', 'Product', 'Brand', 'Qty', 'Price ₹', 'Disc %', ''].map(function (h) { return el('th', { text: h }); }))]),
+              el('thead', {}, [el('tr', {}, ['Item code', 'Product', 'Brand', 'Qty', 'Price ₹', 'Disc %', 'Lead time', ''].map(function (h) { return el('th', { text: h }); }))]),
               el('tbody', {}, rows.map(function (r, k) {
                 return el('tr', {}, [el('td', { style: 'width:130px' }, [inp(r, 'itemCode')]), el('td', {}, [inp(r, 'productName')]),
                   el('td', { style: 'width:140px' }, [brandSelect(r, null, { 'data-qe': 'brand' })]),
                   el('td', { style: 'width:70px' }, [inp(r, 'quantity', { type: 'number', min: '0', step: 'any' })]), el('td', { style: 'width:100px' }, [inp(r, 'price', { type: 'number', min: '0', step: '0.01' })]),
                   el('td', { style: 'width:70px' }, [inp(r, 'discount', { type: 'number', min: '0', max: '100', step: '0.01' })]),
+                  el('td', { style: 'width:120px' }, [inp(r, 'leadTime', { placeholder: 'e.g. 2 weeks', list: 'md-lead-list' })]),
                   el('td', {}, [el('button', { type: 'button', class: 'md-btn sm red', text: '✕', onclick: function () { rows.splice(k, 1); draw2(); } })])]);
               }))
             ]));
@@ -749,7 +754,7 @@
               api('PATCH', '/md-desk/' + encodeURIComponent(i.id) + '/items', { items: rows }).then(function (k) { toast('Items saved'); draw(k); }).catch(function (e) { toast(e.message, 'err'); save.disabled = false; });
             };
             itemsBox.appendChild(el('div', { class: 'md-acts', style: 'justify-content:flex-start' }, [
-              el('button', { type: 'button', class: 'md-btn sm', text: '+ Add line', onclick: function () { rows.push({ itemCode: '', productName: '', brand: '', quantity: '', price: '', discount: '' }); draw2(); } }),
+              el('button', { type: 'button', class: 'md-btn sm', text: '+ Add line', onclick: function () { rows.push({ itemCode: '', productName: '', brand: '', quantity: '', price: '', discount: '', leadTime: '' }); draw2(); } }),
               save, el('button', { type: 'button', class: 'md-btn sm', text: 'Cancel', onclick: drawItems })]));
           }
           draw2();

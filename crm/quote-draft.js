@@ -88,7 +88,7 @@
       setBase('TMS'); setBase('APJ');
       var d = read();
       // opened from a link to a particular quotation → that wins, keep the draft for later
-      if (d && !/[?&](id|edit|quotationId)=/.test(location.search)) {
+      if (d && !/[?&](id|edit|quotationId|desk)=/.test(location.search)) {
         try {
           if (d.firm !== firm() && window.setActiveCompany) window.setActiveCompany(d.firm);
           var api = apiOf(d.firm);

@@ -1773,7 +1773,7 @@ body.theme-apj { background: #0a1628; }
   color: var(--muted, #64748b);
 }
 </style>
-<script src="/fuel-expense-app.js?v=20261205b" defer></script><script src="/attendance-all-app.js?v=20261205b" defer></script><script src="/appointments-reminder-app.js?v=20261205b" defer></script><script src="/crm-global.js?v=20261205b" defer></script><script src="/product-suggest.js?v=20261205b" defer></script><script src="/quote-notes.js?v=20261205b" defer></script><script src="/quote-firm.js?v=20261205b" defer></script><script src="/quote-extras.js?v=20261205b" defer></script><script src="/quote-mail.js?v=20261205b" defer></script><script src="/pdf-view.js?v=20261205b" defer></script><script src="/quote-draft.js?v=20261205b" defer></script><link rel="stylesheet" href="/motion.css?v=20261205b"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
+<script src="/fuel-expense-app.js?v=20261206a" defer></script><script src="/attendance-all-app.js?v=20261206a" defer></script><script src="/appointments-reminder-app.js?v=20261206a" defer></script><script src="/crm-global.js?v=20261206a" defer></script><script src="/product-suggest.js?v=20261206a" defer></script><script src="/quote-notes.js?v=20261206a" defer></script><script src="/quote-firm.js?v=20261206a" defer></script><script src="/quote-extras.js?v=20261206a" defer></script><script src="/quote-mail.js?v=20261206a" defer></script><script src="/pdf-view.js?v=20261206a" defer></script><script src="/quote-draft.js?v=20261206a" defer></script><link rel="stylesheet" href="/motion.css?v=20261206a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
 /* v11.59: unit of measure next to MOQ / Qty (Pcs, Ltr for oil, Kg…) — saved with each item, shown as "5 Ltr" */
 window.QU_UNITS = [['PCS','Pcs'],['NOS','Nos'],['SET','Set'],['BOX','Box'],['PKT','Pkt'],['PAIR','Pair'],['LTR','Ltr'],['ML','ml'],['KG','Kg'],['GM','g'],['MTR','Mtr'],['ROLL','Roll']];
 window.quUnitLabel = function (u) { u = String(u || 'PCS').toUpperCase(); var f = window.QU_UNITS.filter(function (x) { return x[0] === u; })[0]; return f ? f[1] : u; };
@@ -1835,18 +1835,25 @@ function debounce(fn, wait) {
 }
 // Server quotation record -> the flat "local draft" shape the form/edit code already understands
 /* Price request number → approved items into the open quotation (TMS or APJ). */
-async function prLoadIntoQuotation(company) {
+async function prLoadIntoQuotation(company, pre, forced) {
   var g = company === 'APJ' ? window.apj_gid : window.tms_gid;
   var setItems = company === 'APJ' ? window.apj_setItemsFromPR : window.tms_setItemsFromPR;
   if (!g || !setItems) return;
+  if (forced) g('pr-no').value = forced;
   var no = (g('pr-no').value || '').trim().toUpperCase();
   if (!no) { alert('Enter the price request, CEO Desk or approval number, e.g. PR-2610-0007, CEO-2610-0003 or ACC-2610-0001'); g('pr-no').focus(); return; }
   g('pr-no').value = no;
   try {
     // PRJ- / TUP- / ACC- = Projects, Tooled-up, Machine accessories approvals; PR- = price requests; CEO- = CEO Desk
     // CEO- = CEO Desk item (customer + items)
-    var res = await apiFetch((/^CEO-/.test(no) ? '/md-desk/by-no/' : /^(PRJ|TUP|ACC)-/.test(no) ? '/tooling/by-no/' : '/price-requests/by-no/') + encodeURIComponent(no));
-    var d = res.data;
+    var d = pre || (await apiFetch((/^CEO-/.test(no) ? '/md-desk/by-no/' : /^(PRJ|TUP|ACC)-/.test(no) ? '/tooling/by-no/' : '/price-requests/by-no/') + encodeURIComponent(no))).data;
+    // v11.63: a CEO Desk quotation says TMS or APJ — open that company's quotation and load it there
+    if (d.firm && (d.firm === 'TMS' || d.firm === 'APJ') && d.firm !== company && /^CEO-/.test(no)) {
+      if (window.setActiveCompany) window.setActiveCompany(d.firm);   // quietly: nothing typed is carried across
+      if (window.QuoteFirm && window.QuoteFirm.refreshNo) try { window.QuoteFirm.refreshNo(d.firm); } catch (e) {}
+      await new Promise(function (r) { setTimeout(r, 150); });
+      return window.prLoadIntoQuotation(d.firm, d, no);
+    }
     if (d.customer && !g('to-customerId').value) {
       g('to-customerId').value = d.customer.id; g('to-name').value = d.customer.companyName || '';
       if (d.customer.address && !g('to-addr1').value) g('to-addr1').value = d.customer.address;
@@ -1864,12 +1871,41 @@ async function prLoadIntoQuotation(company) {
     var hasRealItems = Array.prototype.some.call(document.querySelectorAll('#app-' + company.toLowerCase() + ' #items-container .item-row input:first-of-type'), function (inp) { return inp.value.trim(); });
     var replace = !hasRealItems || confirm('Replace the items already in this quotation with the ' + list.length + ' approved item(s) from ' + no + '?\n(Cancel adds them below.)');
     setItems(list, replace);
-    alert('Loaded ' + list.length + ' approved item(s) from ' + no + '.' + (d.pending ? '\n' + d.pending + ' item(s) are still waiting for an answer and were not added.' : '') + (d.rejected ? '\n' + d.rejected + ' rejected item(s) were left out.' : ''));
+    alert('Loaded ' + list.length + (/^CEO-/.test(no) ? ' item(s)' : ' approved item(s)') + ' from ' + no + (d.firm ? ' into the ' + d.firm + ' quotation' : '') + (d.customer ? ' — ' + d.customer.companyName : '') + '.' + (d.pending ? '\n' + d.pending + ' item(s) are still waiting for an answer and were not added.' : '') + (d.rejected ? '\n' + d.rejected + ' rejected item(s) were left out.' : ''));
   } catch (e) {
     alert(e.message || 'Could not load the price request.');
   }
 }
 window.prLoadIntoQuotation = prLoadIntoQuotation;
+/* v11.63: type / paste a number in "CEO Desk / price request no." → it loads by itself (Enter, paste, or leaving the box);
+   /quotations/?desk=CEO-2612-0004 (the CEO Desk "Make quotation" button) opens it straight away */
+(function () {
+  var NO = /^\s*(CEO|PR|PRJ|TUP|ACC|TMS-PR|APJ-PR)-\d{4}-\d{3,5}(-[A-Z]{1,4})?\s*$/i, last = {};
+  function appOf(el) { return el.closest('#app-apj') ? 'APJ' : 'TMS'; }
+  function go(el) {
+    var v = (el.value || '').trim().toUpperCase();
+    if (!NO.test(v) || last[appOf(el)] === v) return;
+    last[appOf(el)] = v;
+    prLoadIntoQuotation(appOf(el)).catch(function () {}).then(function () { setTimeout(function () { last = {}; }, 4000); });
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target && e.target.id === 'pr-no') { e.preventDefault(); last = {}; go(e.target); } }, true);
+  document.addEventListener('paste', function (e) { if (e.target && e.target.id === 'pr-no') { var t = e.target; setTimeout(function () { go(t); }, 0); } }, true);
+  document.addEventListener('change', function (e) { if (e.target && e.target.id === 'pr-no') go(e.target); }, true);
+  var m = /[?&]desk=([^&#]+)/.exec(location.search);
+  if (m) {
+    var no = decodeURIComponent(m[1]).toUpperCase();
+    var start = function () {
+      if (!window.tms_gid || !window.apj_gid || !window.tms_setItemsFromPR) return setTimeout(start, 300);
+      setTimeout(function () {
+        var cur = (localStorage.getItem('activeCompany') === 'TMS') ? 'TMS' : 'APJ';
+        if (window.tms_showSection) try { (cur === 'TMS' ? window.tms_showSection('create-section') : window.apj_showSection('create')); } catch (e) {}
+        prLoadIntoQuotation(cur, null, no);
+        try { history.replaceState(null, '', location.pathname); } catch (e) {}
+      }, 900);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  }
+})();
 
 function quotationServerToLocal(q) {
   return {
@@ -2002,9 +2038,9 @@ function quotationServerToLocal(q) {
                                 placeholder="Enq. Ref. No." /></label>
                     </div>
                     <div class="form-row cols-1">
-                        <label class="field">Price request / approval no. <small style="font-weight:400;color:#64748b">(optional — PR, CEO Desk, Project, Tooled-up or Accessories no.; loads the customer and items, all editable)</small>
+                        <label class="field">CEO Desk / price request no. <small style="font-weight:400;color:#64748b">(optional — type or paste a CEO Desk (CEO-…), PR, Project, Tooled-up or Accessories no.: TMS / APJ, the customer and every item with price, discount and lead time load by themselves; all editable)</small>
                             <span style="display:flex;gap:8px"><input type="text" id="pr-no" placeholder="e.g. PR-2610-0007 / CEO-2610-0003 / ACC-2610-0001" style="flex:1" />
-                            <button type="button" class="btn" style="white-space:nowrap" onclick="prLoadIntoQuotation('TMS')">Load approved prices</button></span></label>
+                            <button type="button" class="btn" style="white-space:nowrap" onclick="prLoadIntoQuotation('TMS')">⤓ Load</button></span></label>
                     </div>
                     <div class="form-row cols-1">
                         <label class="field">Subject<input type="text" id="meta-subject"
@@ -3842,9 +3878,9 @@ curY += 10;
           </div>
           <div class="form-grid cols-1">
             <div class="field">
-              <span class="field-label">Price request / approval no. <small style="font-weight:400;opacity:.7">(optional — PR, CEO Desk, Project, Tooled-up or Accessories no.; loads the customer and items, all editable)</small></span>
+              <span class="field-label">CEO Desk / price request no. <small style="font-weight:400;opacity:.7">(optional — type or paste a CEO Desk (CEO-…), PR, Project, Tooled-up or Accessories no.: TMS / APJ, the customer and every item with price, discount and lead time load by themselves; all editable)</small></span>
               <div style="display:flex;gap:8px"><input type="text" id="pr-no" placeholder="e.g. PR-2610-0007 / CEO-2610-0003 / ACC-2610-0001" style="flex:1" />
-              <button type="button" class="btn btn-outline-teal" style="white-space:nowrap" onclick="prLoadIntoQuotation('APJ')">Load approved prices</button></div>
+              <button type="button" class="btn btn-outline-teal" style="white-space:nowrap" onclick="prLoadIntoQuotation('APJ')">⤓ Load</button></div>
             </div>
           </div>
           <div class="form-grid cols-1">

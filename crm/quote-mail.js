@@ -233,7 +233,7 @@
       info.appendChild(attLine);
       info.appendChild(el('p', { class: 'sub', style: 'margin:8px 0 0', text: phone
         ? 'Opens Gmail / Outlook (choose one) with To, CC, subject, text and the attachments filled in — check the attachments are there and press Send.'
-        : 'Best: "Outlook app — with attachments" downloads the mail as one file; open it and Outlook shows the mail with every attachment ready — press Send. ' +
+        : 'Outlook on this laptop: press "📧 Open in Outlook" and click the downloaded file — Outlook opens it as a new mail with the same text' + (c.files.length ? ' and every attachment' : '') + '; you can change the address and edit before Send. ' +
           'Gmail / Outlook in the browser cannot take files from a link: the attachments are downloaded, drag them into the mail before pressing Send.' }));
       function opened() {
         var mark = btns.querySelector('[data-qm-mark-sent]');
@@ -253,13 +253,15 @@
       } else {
         var dl = function () { c.files.reduce(function (p, f, n) { return p.then(function () { return downloadFile(M, n, f.name); }); }, Promise.resolve()).catch(function (x) { toast(x.message, true); }); };
         var go = function (url) { return function () { window.open(url, '_blank'); dl(); opened(); }; };
-        if (c.files.length) btns.appendChild(el('button', { type: 'button', class: 'qm-btn ok', 'data-qm-eml': '1', text: '📎 Outlook app — with attachments',
-          title: 'Downloads the whole mail with the attachments (.eml). Open it: Outlook / Windows Mail shows it ready to send.',
+        // v11.63: Outlook on the laptop — always offered. The mail file opens in Outlook as a NEW mail (not a received one):
+        // To / CC / subject / text / attachments all there and all editable; the text is exactly what was approved.
+        btns.appendChild(el('button', { type: 'button', class: 'qm-btn ok', 'data-qm-eml': '1', text: '📧 Open in Outlook (laptop app)' + (c.files.length ? ' — with attachments' : ''),
+          title: 'Downloads the whole mail' + (c.files.length ? ' with the attachments' : '') + ' (.eml). Open it: the Outlook app shows it as a new mail — change the address, edit, press Send.',
           onclick: function (e) {
             var b = e.target; b.disabled = true;
             fetch(API + '/api/quote-mail/' + M.id + '/eml', { headers: { Authorization: 'Bearer ' + token() } })
               .then(function (r) { if (!r.ok) return r.json().then(function (j) { throw new Error(j.message || 'Could not make the mail file'); }); return r.blob(); })
-              .then(function (bl) { var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = String(M.quotationNumber || 'quotation').replace(/[^A-Za-z0-9._-]+/g, '-') + '-mail.eml'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000); toast('Mail file downloaded — open it, Outlook shows the mail with the attachments. Press Send.'); opened(); })
+              .then(function (bl) { var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = String(M.quotationNumber || 'quotation').replace(/[^A-Za-z0-9._-]+/g, '-') + '-mail.eml'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000); toast('Downloaded — click the file (bottom / top of the browser): Outlook opens it as a new mail. Change To / CC, edit, press Send. Tip: in Chrome / Edge open the download menu (⋯) → "Always open files of this type" — next time Outlook opens by itself.'); opened(); })
               .catch(function (x) { toast(x.message, true); }).then(function () { b.disabled = false; });
           } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn pri', 'data-qm-gmail': '1', text: 'Open in Gmail',

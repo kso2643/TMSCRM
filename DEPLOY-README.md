@@ -1,3 +1,27 @@
+# Update — 6 Dec: CEO Desk quotation → Quotations page in one step (TMS / APJ, lead time per item); Outlook opens the mail ready to edit, text unchanged
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed.
+
+1. **CEO Desk → New quotation**
+   - Choose **TMS or APJ** (as before).
+   - Every item now has a **Lead time** box (e.g. Ex-stock, 2 weeks, 3–4 weeks — pick or type). It is also in **✎ Edit items** and shown in the item table.
+   - **📄 Make TMS / APJ quotation** button on the CEO Desk item: opens the Quotations page with everything already filled in.
+2. **Quotations page — type or paste the CEO Desk number** (CEO-2612-0004) in **"CEO Desk / price request no."**. It loads by itself; no button needed (pressing Enter or ⤓ Load works too).
+   - **Company:** it switches to the right company, **TMS or APJ**, as chosen on the CEO Desk.
+   - **Customer:** name, address and contact person are filled in.
+   - **Every item:** code, product + brand, quantity, price, discount, and **lead time → Delivery**.
+   - **Enquiry ref.** = the CEO Desk number. The quotation number is the right company's next number.
+   - The **supplier's name is never put in the quotation** (before, the CEO Desk number sent the supplier where the brand should be).
+   - Everything stays editable. Price request, Project, Tooled-up and Accessories numbers also load when typed or pasted.
+3. **Quotation mail → 📧 Open in Outlook (laptop app)** — now always there (also with no attachments).
+   - **What you get:** a mail file that Outlook opens as a **new mail, not a received one**. To / CC / subject / text / attachments are all there. **You can change the address and edit the text**, then press Send.
+   - **The text is not changed any more.** The file now carries an HTML copy of the approved text, so Outlook shows it exactly — every line break, the spacing, 𝗯𝗼𝗹𝗱 letters. Before, it only had plain text, which Outlook "cleaned up" by removing line breaks.
+   - **Tables:** a table pasted from Excel arrives in Outlook as a real table.
+   - **Opening Outlook by itself:** after the first download, open the browser's download menu (⋯) and tick **"Always open files of this type"**. From then on, clicking the button opens Outlook directly.
+   - **Which Outlook:** this is for the Outlook app (Microsoft 365 / Outlook 2016–2021, "classic"). The "new Outlook for Windows" may open such files read-only — use "Microsoft 365 Outlook (web)" there.
+
+---
+
 # Update — 5 Dec (second): paste a table from Excel into any note / description box
 
 **Upload:** `crm/` (no server change this time), then press **Ctrl+Shift+R** once.

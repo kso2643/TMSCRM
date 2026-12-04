@@ -363,6 +363,35 @@ class QuoteMailController
         echo $b; exit;
     }
 
+    /** the mail text as HTML: same words, same line breaks and spacing; "| a | b |" table lines → a real table */
+    public static function bodyHtml(string $text): string
+    {
+        $e = fn($x) => htmlspecialchars($x, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $line = fn($x) => preg_replace_callback('/ {2,}/', fn($m) => str_repeat('&nbsp;', strlen($m[0]) - 1) . ' ', $e($x));
+        $lines = explode("\n", str_replace("\r\n", "\n", $text));
+        $html = ''; $n = count($lines);
+        for ($i = 0; $i < $n; $i++) {
+            if (preg_match('/^\s*\|.*\|\s*$/', $lines[$i]) && isset($lines[$i + 1]) && preg_match('/^\s*\|[\s:|-]*-[\s:|-]*\|\s*$/', $lines[$i + 1])) {
+                $cells = fn($l) => array_map('trim', explode('|', trim(trim($l), '|')));
+                $head = $cells($lines[$i]);
+                $right = array_map(fn($x) => str_ends_with(trim($x), ':'), explode('|', trim(trim($lines[$i + 1]), '|')));
+                $t = '<table cellpadding="5" cellspacing="0" border="1" style="border-collapse:collapse;border:1px solid #9ca3af;font-family:Calibri,Arial,sans-serif;font-size:11pt;margin:4px 0"><tr>';
+                foreach ($head as $k => $x) $t .= '<th style="background:#e8eef6;border:1px solid #9ca3af;text-align:' . (!empty($right[$k]) ? 'right' : 'left') . '">' . $e($x) . '</th>';
+                $t .= '</tr>';
+                for ($i += 2; $i < $n && preg_match('/^\s*\|.*\|\s*$/', $lines[$i]); $i++) {
+                    $t .= '<tr>';
+                    foreach ($cells($lines[$i]) as $k => $x) $t .= '<td style="border:1px solid #9ca3af;text-align:' . (!empty($right[$k]) ? 'right' : 'left') . '">' . $e($x) . '</td>';
+                    $t .= '</tr>';
+                }
+                $i--;
+                $html .= $t . '</table>';
+                continue;
+            }
+            $html .= $line($lines[$i]) . "<br>\r\n";
+        }
+        return '<html><head><meta charset="utf-8"></head><body><div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000">' . $html . '</div></body></html>';
+    }
+
     // GET /api/quote-mail/:id/eml — the whole mail WITH the attachments as one .eml file. Outlook (desktop) and
     // Windows Mail open it as a ready draft: To, CC, subject, text and every attachment — press Send.
     public function eml(string $id): void
@@ -374,10 +403,16 @@ class QuoteMailController
         $c = self::compose($m, true);
         $h = fn($s) => preg_match('/[^\x20-\x7e]/', $s) ? '=?UTF-8?B?' . base64_encode($s) . '?=' : $s;
         $b = '----=_crm_' . bin2hex(random_bytes(8));
+        // v11.63: plain text AND an HTML copy of the same text — Outlook shows the HTML one exactly as written
+        // (it "removes extra line breaks" from plain text, which changed the mail); pasted tables become real tables
+        $alt = '----=_crm_alt_' . bin2hex(random_bytes(6));
         $out = "X-Unsent: 1\r\nTo: " . implode(', ', $c['to']) . "\r\n" . ($c['cc'] ? 'Cc: ' . implode(', ', $c['cc']) . "\r\n" : '')
              . 'Subject: ' . $h($c['subject']) . "\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"$b\"\r\n\r\n"
-             . "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
-             . chunk_split(base64_encode(str_replace("\n", "\r\n", $c['body']))) . "\r\n";
+             . "--$b\r\nContent-Type: multipart/alternative; boundary=\"$alt\"\r\n\r\n"
+             . "--$alt\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+             . chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $c['body'])))) . "\r\n"
+             . "--$alt\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+             . chunk_split(base64_encode(self::bodyHtml($c['body']))) . "\r\n--$alt--\r\n";
         foreach ($c['files'] as $f) {
             $n = str_replace('"', '', $f['name']);
             $out .= "--$b\r\nContent-Type: {$f['mime']}; name=\"" . $h($n) . "\"\r\nContent-Transfer-Encoding: base64\r\n"
