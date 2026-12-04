@@ -216,3 +216,22 @@ function round2(float $n): float
 if (!function_exists('request_body')) {
     function request_body(): array { return request_body_real(); }
 }
+
+
+/**
+ * v11.61 — text typed bold / italic / underlined in the CRM (Ctrl+B / Ctrl+I / Ctrl+U in notes) is stored as
+ * Unicode styled letters (𝗕𝗼𝗹𝗱, 𝘐𝘵𝘢𝘭𝘪𝘤) and combining underline marks. This turns it back into plain letters
+ * where they can't be shown (PDF built-in fonts, searches).
+ */
+function plain_styled(string $s): string
+{
+    if (!preg_match('/[\x{1D400}-\x{1D7FF}\x{0332}\x{210E}]/u', $s)) return $s;
+    $s = str_replace(["\u{0332}", "\u{210E}"], ['', 'h'], $s);
+    return preg_replace_callback('/[\x{1D400}-\x{1D7FF}]/u', function ($m) {
+        $c = mb_ord($m[0], 'UTF-8');
+        if ($c >= 0x1D7CE) return (string) (($c - 0x1D7CE) % 10);
+        if ($c > 0x1D6A3) return $m[0];          // Greek letters — leave
+        $o = ($c - 0x1D400) % 52;
+        return chr($o < 26 ? 65 + $o : 97 + $o - 26);
+    }, $s) ?? $s;
+}

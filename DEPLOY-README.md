@@ -1,3 +1,44 @@
+# Update — 5 Dec: every form keeps what you type (drafts), Back no longer loses typing, quotation Preview, bold / italic / underline and automatic numbering in notes and in the quotation mail
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current).
+
+1. **Every form keeps what you type — drafts on all pages.**
+   - **What's kept:** while you type in any form, the typing is kept on that phone / computer:
+     - pop-ups like Add customer, new invoice, new task or leave request;
+     - "new …" pages;
+     - note and description boxes.
+   - **Pressing Back by mistake** (also a refresh, closing the app or the tab): open the same form again and what you typed is back.
+     - A bar says **"📝 What you typed before is back — not saved yet"**, with **Throw away**.
+   - **Saving clears it.** A Save / Submit / Send click followed by the server accepting it removes the draft. A failed save keeps it.
+   - **It never overwrites anything:** a box is only filled back if it still holds exactly what it held when you started typing. Opening a different record, or one changed since, is left alone.
+   - **Never kept:** passwords, search and filter boxes, file pickers and the sign-in page.
+   - **How long:** drafts are kept 7 days, on that device only.
+   - **Quotation page:** the whole quotation — customer, every item line, terms — is kept every 2 seconds.
+     - Coming back puts it back, still editing the same quotation, with **"📝 Your unsaved quotation is back … Press Save when ready"** and **Throw away**.
+     - Saving clears it.
+2. **Saved quotations → 👁 Preview.**
+   - Opens the quotation PDF right on the page (the same PDF that goes with the mail), with Download.
+   - On both the TMS and the APJ lists.
+3. **Bold, italic, underline — in the quotation mail and every note / description box.**
+   - Select text and press **Ctrl+B** (bold), **Ctrl+I** (italic) or **Ctrl+U** (underline). Press again to undo, or Ctrl+Z.
+   - With nothing selected, the word at the cursor is changed.
+   - A small **B I U 1. •** bar appears over the note box you are typing in, for the phone.
+   - **How it works:** note boxes can't hold real formatting, so the letters themselves become bold / italic letters (𝗯𝗼𝗹𝗱 𝘪𝘵𝘢𝘭𝘪𝘤 u̲n̲d̲e̲r̲l̲i̲n̲e̲).
+     - They stay formatted when saved, on other pages, and in the quotation mail (Gmail, Outlook, mail app).
+     - They also stay formatted when pasted into WhatsApp.
+     - PDFs print them as plain letters, since the PDF fonts have no such letters. Before this, they would have gone missing.
+   - Ctrl+U no longer opens the page source in note boxes.
+4. **Automatic numbering in every note / description box.**
+   - Type **"1. first point"** and press Enter → **"2. "** is put in by itself.
+   - Enter on an empty number ends the list.
+   - A new point in the middle renumbers the ones below.
+   - **"1)"**, **"- "** and **"• "** work the same.
+   - The **1.** / **•** buttons number or bullet the selected lines.
+
+*If bold / italic letters ever save as "?" on your server, that table is still the old 3-byte UTF-8. In phpMyAdmin run `ALTER TABLE <table> CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;` for it. The CRM's own tables are utf8mb4.*
+
+---
+
 # Update — 4 Dec: Outstanding in days (upload from Tally / Excel / JSON), price requests show how long they have waited
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed (1.0.15 is current). The new table is created by itself on first use.

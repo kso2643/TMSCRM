@@ -1773,7 +1773,7 @@ body.theme-apj { background: #0a1628; }
   color: var(--muted, #64748b);
 }
 </style>
-<script src="/fuel-expense-app.js?v=20261204a" defer></script><script src="/attendance-all-app.js?v=20261204a" defer></script><script src="/appointments-reminder-app.js?v=20261204a" defer></script><script src="/crm-global.js?v=20261204a" defer></script><script src="/product-suggest.js?v=20261204a" defer></script><script src="/quote-notes.js?v=20261204a" defer></script><script src="/quote-firm.js?v=20261204a" defer></script><script src="/quote-extras.js?v=20261204a" defer></script><script src="/quote-mail.js?v=20261204a" defer></script><link rel="stylesheet" href="/motion.css?v=20261204a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
+<script src="/fuel-expense-app.js?v=20261205a" defer></script><script src="/attendance-all-app.js?v=20261205a" defer></script><script src="/appointments-reminder-app.js?v=20261205a" defer></script><script src="/crm-global.js?v=20261205a" defer></script><script src="/product-suggest.js?v=20261205a" defer></script><script src="/quote-notes.js?v=20261205a" defer></script><script src="/quote-firm.js?v=20261205a" defer></script><script src="/quote-extras.js?v=20261205a" defer></script><script src="/quote-mail.js?v=20261205a" defer></script><script src="/pdf-view.js?v=20261205a" defer></script><script src="/quote-draft.js?v=20261205a" defer></script><link rel="stylesheet" href="/motion.css?v=20261205a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
 /* v11.59: unit of measure next to MOQ / Qty (Pcs, Ltr for oil, Kg…) — saved with each item, shown as "5 Ltr" */
 window.QU_UNITS = [['PCS','Pcs'],['NOS','Nos'],['SET','Set'],['BOX','Box'],['PKT','Pkt'],['PAIR','Pair'],['LTR','Ltr'],['ML','ml'],['KG','Kg'],['GM','g'],['MTR','Mtr'],['ROLL','Roll']];
 window.quUnitLabel = function (u) { u = String(u || 'PCS').toUpperCase(); var f = window.QU_UNITS.filter(function (x) { return x[0] === u; })[0]; return f ? f[1] : u; };
@@ -1794,6 +1794,17 @@ window.quQty = function (item) { var q = item.moq; if (q === '' || q == null) re
 <body>
 <script>
 const API_BASE = 'https://api.apjtech.in/api';
+/* v11.61: Preview a saved quotation — the PDF opens on the page (same PDF as the mail attachment) */
+window.qPreview = function (id, no) {
+  var url = API_BASE + '/quotations/' + encodeURIComponent(id) + '/pdf?inline=1';
+  var name = String(no || 'quotation').replace(/[\/]+/g, '-') + '.pdf';
+  if (window.PdfView) { PdfView.show(url, { title: no ? 'Quotation ' + no : 'Quotation', fileName: name }); return; }
+  var w = window.open('', '_blank');
+  fetch(url, { headers: { Authorization: 'Bearer ' + (localStorage.getItem('crm_token') || '') } })
+    .then(function (r) { if (!r.ok) throw new Error('Could not make the PDF (' + r.status + ')'); return r.blob(); })
+    .then(function (b) { var u = URL.createObjectURL(b); if (w) w.location = u; else location.href = u; })
+    .catch(function (e) { if (w) w.close(); alert(e.message); });
+};
 function getAuthToken() { return localStorage.getItem('crm_token'); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 async function apiFetch(path, opts) {
@@ -2495,6 +2506,15 @@ function quotationServerToLocal(q) {
 
           <button
             class="btn btn-pdf"
+            data-q-preview="${q.id}"
+            style="background:#0f766e;color:#fff;"
+            data-q-no="${esc(q.quotationNumber || '')}"
+            onclick="window.qPreview(this.dataset.qPreview, this.dataset.qNo)">
+            👁 Preview
+          </button>
+
+          <button
+            class="btn btn-pdf"
             onclick="tms_downloadSavedQuotation('${q.id}')">
             ⬇ Download
           </button>
@@ -2627,6 +2647,11 @@ function quotationServerToLocal(q) {
         }
         window.tms_loadRecordAsNew = tms_loadRecordAsNew;
         window.tms_collectDraft = collectQuotationData;
+        // v11.61: unsaved form kept on this device (quote-draft.js) — put it back, still editing the same quotation
+        window.tms_draftApi = {
+            editingId: function () { return editingQuotationId; },
+            restore: function (d, id) { applyQuotationData(d); editingQuotationId = id || null; tms_showSection("create-section"); }
+        };
 
         /* =========================================
   DELETE QUOTATION
@@ -4405,6 +4430,7 @@ async function apj_loadCompletedQuotations() {
       </div>
       <div class="quot-actions">
         <button class="btn btn-outline-teal" onclick="apj_editQuotation('${q.id}')">✏ Edit</button>
+        <button class="btn btn-outline-teal" data-q-preview="${q.id}" data-q-no="${esc(q.quotationNumber || '')}" onclick="window.qPreview(this.dataset.qPreview, this.dataset.qNo)">👁 Preview</button>
         <button class="btn btn-teal" onclick="apj_downloadSavedQuotation('${q.id}')">↓ PDF</button>
         <button class="btn btn-red" onclick="apj_deleteQuotation('${q.id}')">🗑</button>
         ${(q.company || 'APJ') !== 'TMS' ?
@@ -4489,6 +4515,16 @@ function apj_loadRecordAsNew(q) {
   showToast('Loaded — review and Save to create an APJ copy.', '🔁');
 }
 window.apj_loadRecordAsNew = apj_loadRecordAsNew;
+// v11.61: unsaved form kept on this device (quote-draft.js) — put it back, still editing the same quotation
+window.apj_draftApi = {
+  editingId: function () { return editingQuotationId; },
+  restore: function (d, id) {
+    var sc = d.sign && d.sign.company;
+    apj_loadRecordAsNew(d);
+    if (sc) gid('sign-company').value = sc;
+    editingQuotationId = id || null;
+  }
+};
 
 /* ─────── DELETE ─────── */
 async function apj_deleteQuotation(id) {

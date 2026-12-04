@@ -602,7 +602,7 @@ class QuotationController
 
         $filename = str_replace('/', '-', $q['quotationNumber']) . '.pdf';
         header('Content-Type: application/pdf');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Content-Disposition: ' . (qp('inline') ? 'inline' : 'attachment') . '; filename="' . $filename . '"');   // inline = the Preview button
 
         if (($q['company'] ?? 'TMS') === 'APJ') {
             // Pixel-faithful port of quotation-creator-tms-apj-main's apj_downloadPDF() —

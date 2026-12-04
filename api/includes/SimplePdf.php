@@ -117,6 +117,7 @@ class SimplePdf
     /** Best-effort UTF-8 → WinAnsi (CP1252) byte conversion, so AFM widths/glyphs line up. */
     private function toWinAnsi(string $utf8): string
     {
+        $utf8 = plain_styled($utf8);   // v11.61: 𝗯𝗼𝗹𝗱 / 𝘪𝘵𝘢𝘭𝘪𝘤 / u̲n̲d̲e̲r̲l̲i̲n̲e̲ typed in notes print as plain letters (the PDF fonts have no such glyphs)
         $out = @iconv('UTF-8', 'CP1252//TRANSLIT//IGNORE', $utf8);
         if ($out === false) $out = preg_replace('/[^\x20-\x7E]/', '?', $utf8) ?? '';
         return $out;

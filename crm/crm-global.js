@@ -63,6 +63,11 @@
     var sc = document.createElement('script');
     sc.src = '/crm-ui.js' + (v ? '?v=' + v[1] : '');
     (document.head || document.documentElement).appendChild(sc);
+    // v11.61: every form keeps what is typed (drafts) + note boxes: Ctrl+B / I / U and "1." numbering
+    ['/crm-drafts.js', '/crm-format.js'].forEach(function (f) {
+      var x = document.createElement('script'); x.src = f + (v ? '?v=' + v[1] : '');
+      (document.head || document.documentElement).appendChild(x);
+    });
     if (!document.querySelector('link[href*="crm-ui.css"]') && !/^\/quotations\//.test(path)) {   // a page without it in its head (the quotation designer keeps its own look)
       var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/crm-ui.css' + (v ? '?v=' + v[1] : '');
       var th = document.getElementById('crm-theme-css');
