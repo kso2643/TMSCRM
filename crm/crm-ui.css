@@ -115,3 +115,4 @@ main tbody tr:hover, #app-shell-root tbody tr:hover { background: rgba(32, 112, 
 aside * { scrollbar-color: rgba(255, 255, 255, .25) transparent; }
 
 @media print { aside, header.fixed, #app-shell-root header, .ui-logos { display: none !important; } body { background: #fff !important; } }
+.dark select option, .dark select optgroup { background: #111d2e; color: #e6edf6; }   /* v11.65: open pick-lists stay readable in dark mode */

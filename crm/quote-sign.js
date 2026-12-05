@@ -18,6 +18,17 @@
     var cs = getComputedStyle(inp);
     ['backgroundColor', 'color', 'border', 'borderRadius', 'padding', 'fontSize', 'fontFamily', 'height', 'boxSizing'].forEach(function (k) { sel.style[k] = cs[k]; });
     sel.style.width = '100%'; sel.style.cursor = 'pointer';
+    // v11.65: the open list is drawn by the browser — on the dark APJ page it was white text on white.
+    // Dark page → dark list with light text; light page → dark text on white.
+    var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(getComputedStyle(inp).color) || [0, 0, 0, 0];
+    var lightText = (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) > 150;
+    sel.style.colorScheme = lightText ? 'dark' : 'light';
+    sel.setAttribute('data-qs-theme', lightText ? 'dark' : 'light');
+    if (!document.getElementById('qs-css')) {
+      var st = document.createElement('style'); st.id = 'qs-css';
+      st.textContent = 'select[data-qs-theme=dark] option{background:#0f2236;color:#e6edf6}select[data-qs-theme=light] option{background:#fff;color:#0f172a}select[data-qs] option:checked{background:#2070c0;color:#fff}';
+      document.head.appendChild(st);
+    }
   }
   function pick(inp, opts, onPick, label) {
     if (!inp || inp.__qs) return;

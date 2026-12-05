@@ -1,3 +1,12 @@
+# Update — 7 Dec (second): quotation "Authorised by" list readable
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once.
+
+- On the dark APJ quotation, the open **Authorised by** / **Designation** list showed white text on white, so the names could not be read. It now shows light text on dark (APJ) and dark text on white (TMS).
+- Every pick-list in dark mode gets the same fix.
+
+---
+
 # Update — 7 Dec: quotation "Authorised by" pick-list, price request supplier pick-list + net boxes + margin, approved price on Products and Stock
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed. New product columns are added by themselves.
