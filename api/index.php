@@ -477,6 +477,7 @@ try {
         $ctrl = new PriceRequestController();
         match (true) {
             $method === 'GET'   && $c1 === 'existing-price'                => $ctrl->existingPrice(),
+            $method === 'GET'   && $c1 === 'approved-prices'               => $ctrl->approvedPrices(),
             $method === 'GET'   && $c1 === 'next-number'                   => $ctrl->nextNumber(),
             $method === 'GET'   && $c1 === 'by-no' && $c2 !== ''       => $ctrl->byNumber($c2),
             $method === 'GET'   && $c1 === 'batch' && $c3 === 'supplier' => (new SupplierQuoteController())->index($c2),

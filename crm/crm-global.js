@@ -364,6 +364,38 @@
       throw new Error('The server sent an error instead of the file' + (m ? ': ' + m : '.'));
     });
   }
+  // v11.64: Products page — under each price, the last price approved on the Price requests page
+  // (put on the price cell as an attribute + style, so the compiled page's own elements are not touched)
+  function productApproved() {
+    if (!/^\/products\/?$/.test(location.pathname)) return;
+    var st = document.createElement('style');
+    st.textContent = 'td[data-appr]::after{content:attr(data-appr);display:block;margin-top:2px;font-size:.7rem;font-weight:600;color:#15803d;white-space:pre-line;line-height:1.25}.dark td[data-appr]::after{color:#4ade80}';
+    document.head.appendChild(st);
+    var got = {}, asked = {}, t = null;
+    function codeOf(tr) { var td = tr.cells[0]; if (!td) return ''; var n = td.firstChild; return String(n && n.nodeType === 3 ? n.nodeValue : td.textContent || '').trim().toUpperCase(); }
+    function priceCol(table) { var ths = table.querySelectorAll('thead th'); for (var i = 0; i < ths.length; i++) if (/price/i.test(ths[i].textContent)) return i; return -1; }
+    function paint() {
+      document.querySelectorAll('main table').forEach(function (table) {
+        var pc = priceCol(table); if (pc < 0) return;
+        table.querySelectorAll('tbody tr').forEach(function (tr) {
+          var a = got[codeOf(tr)], td = tr.cells[pc]; if (!td) return;
+          if (!a) { if (td.hasAttribute('data-appr')) td.removeAttribute('data-appr'); return; }
+          var txt = '✓ Approved ₹' + Number(a.net).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' net' + (a.discount ? '\n(₹' + Number(a.price).toLocaleString('en-IN') + ' − ' + a.discount + '%)' : '');
+          if (td.getAttribute('data-appr') !== txt) td.setAttribute('data-appr', txt);
+          td.title = 'Approved ' + String(a.at || '').slice(0, 10) + (a.customer ? ' for ' + a.customer : '') + (a.prNo ? ' · ' + a.prNo : '') + (a.leadTime ? ' · lead time ' + a.leadTime : '');
+        });
+      });
+    }
+    function scan() {
+      var need = [];
+      document.querySelectorAll('main table tbody tr').forEach(function (tr) { var c = codeOf(tr); if (c && c.length < 80 && !asked[c]) { asked[c] = 1; need.push(c); } });
+      if (!need.length) return paint();
+      fetch(API + '/api/price-requests/approved-prices?codes=' + encodeURIComponent(need.slice(0, 400).join(',')), { headers: { Authorization: 'Bearer ' + token() } })
+        .then(function (r) { return r.json(); }).then(function (j) { if (j && j.data) Object.assign(got, j.data.prices || {}); paint(); }).catch(function () {});
+    }
+    new MutationObserver(function () { clearTimeout(t); t = setTimeout(scan, 300); }).observe(document.body, { childList: true, subtree: true });
+    scan();
+  }
   function downloadTemplate(btn) {
     var t = btn.textContent; btn.textContent = 'Downloading…';
     fetch(API + '/api/products/template', { headers: { Authorization: 'Bearer ' + token() } })
@@ -1339,6 +1371,7 @@
     hardLinks();
     ensureMenu();
     productButtons();
+    productApproved();
     startTracking();
     setTimeout(ensureMenu, 1500); // React pages render their sidebar a moment after load
     setTimeout(dropExtraMenu, 3000);

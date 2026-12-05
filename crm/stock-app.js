@@ -548,6 +548,7 @@
       states.length ? el('th', { class: 'grp loc', colspan: String(states.length), text: 'Other states' }) : null,
       el('th', { rowspan: '2', text: 'Total' }), el('th', { rowspan: '2', text: 'On order' }), el('th', { rowspan: '2', text: 'Free' }),
       el('th', { rowspan: '2', text: 'Min' }), el('th', { rowspan: '2', text: 'Status' }), el('th', { rowspan: '2', text: 'Net price' }),
+      el('th', { rowspan: '2', text: 'Approved price', title: 'Last price approved for a customer on the Price requests page' }),
       canEdit ? el('th', { rowspan: '2', text: '' }) : el('th', { rowspan: '2', text: '' })]);
     var head2 = el('tr', {}, locals.map(function (c) { return el('th', { class: 'loc', text: c || 'Local', title: 'Local stock' + (c ? ' – ' + c : '') }); }).concat(states.map(function (s) { return el('th', { class: 'loc', text: s, title: s + ' state stock' }); })));
     var rows = items.map(function (it) {
@@ -567,10 +568,32 @@
         el('td', { class: it.minimumStock ? '' : 'zero', text: it.minimumStock ? qty(it.minimumStock) : '—' }),
         el('td', {}, [el('span', { class: 'st-badge ' + it.stockStatus, text: it.stockStatus === 'OUT' ? 'Out' : it.stockStatus === 'LOW' ? 'Low' : 'OK' })]),
         el('td', { text: it.netPrice ? money(it.netPrice) : '—' }),
+        el('td', { class: 'appr', 'data-appr': it.itemCode, text: '' }),
         el('td', {}, [acts])
       ]));
     });
+    setTimeout(fillAppr, 0);
     return el('div', { class: 'st-tw' }, [el('table', { class: 'st-table', id: 'st-table' }, [el('thead', {}, [head1, head2]), el('tbody', {}, rows)])]);
+  }
+  // v11.64: the last price approved on the Price requests page, per item
+  var APPR = {}, apprAsked = {};
+  function fillAppr() {
+    var cells = document.querySelectorAll('td[data-appr]'), need = [];
+    cells.forEach(function (td) { var c = String(td.getAttribute('data-appr') || '').toUpperCase(); if (c && !apprAsked[c]) { apprAsked[c] = 1; need.push(c); } });
+    var draw = function () {
+      document.querySelectorAll('td[data-appr]').forEach(function (td) {
+        var a = APPR[String(td.getAttribute('data-appr') || '').toUpperCase()];
+        clear(td);
+        if (!a) { td.textContent = '—'; td.classList.add('zero'); return; }
+        td.classList.remove('zero');
+        td.title = 'Approved ' + String(a.at || '').slice(0, 10) + (a.customer ? ' for ' + a.customer : '') + (a.prNo ? ' · ' + a.prNo : '') + (a.leadTime ? ' · lead time ' + a.leadTime : '') + (a.supplier ? ' · supplier ' + a.supplier + (a.supplierNet != null ? ' ' + money(a.supplierNet) + ' net' : '') : '');
+        td.appendChild(el('b', { text: money(a.net) }));
+        td.appendChild(el('div', { class: 'sub', style: 'font-size:.7rem', text: money(a.price) + (a.discount ? ' − ' + a.discount + '%' : '') + (a.customer ? ' · ' + a.customer : '') }));
+      });
+    };
+    if (!need.length) return draw();
+    var chunks = []; for (var i = 0; i < need.length; i += 200) chunks.push(need.slice(i, i + 200));
+    Promise.all(chunks.map(function (c) { return api('GET', '/price-requests/approved-prices?codes=' + encodeURIComponent(c.join(','))).then(function (j) { Object.assign(APPR, j.data.prices || {}); }).catch(function () {}); })).then(draw);
   }
 
   function render() {

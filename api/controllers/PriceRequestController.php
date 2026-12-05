@@ -360,6 +360,7 @@ $tail",
         )->execute([$status, $approvedPrice, $approvedDiscount, $note, $auth['id'], now_sql(), now_sql(), $id]);
 
         log_activity($auth['id'], 'PRICE_REQUEST_' . $status, 'PriceRequest', $id, ['approvedPrice' => $approvedPrice]);
+        if ($status === 'APPROVED') self::recordApproved($id);
         sendSuccess(['request' => $this->shape($this->fetchRow($id))], 'Response saved');
     }
 
@@ -713,9 +714,73 @@ $tail",
             if ($fix) $h[] = ['type' => 'CODE_FIX', 'at' => now_sql(), 'by' => $auth['name'], 'from' => $fix['old'], 'to' => $fix['code'], 'note' => $no];
             $h[] = ['type' => 'ANSWER', 'at' => now_sql(), 'by' => $auth['name'], 'status' => $st, 'price' => $pr, 'discount' => $di, 'leadTime' => $lt, 'note' => $no];
             $u->execute([$st, $pr, $di, $lt, $no, $auth['id'], now_sql(), now_sql(), json_encode($h, JSON_UNESCAPED_UNICODE), $id]);
+            if ($st === 'APPROVED') self::recordApproved($id);
         }
         log_activity($auth['id'], 'PRICE_REQUEST_ANSWERED', 'PriceRequestBatch', $bid, ['items' => count($ok)]);
         sendSuccess(['batch' => $this->batch($bid)], 'Saved ' . count($ok) . ' answer' . (count($ok) === 1 ? '' : 's'));
+    }
+
+    // ── v11.64: an approved price goes onto the product (Products and Stock pages show it) ──
+    public static function productApprovalColumns(): void
+    {
+        ensure_schema(['Product' => ['create' => '', 'columns' => [
+            'lastApprovedPrice' => 'DECIMAL(14,2) NULL', 'lastApprovedDiscount' => 'DECIMAL(6,2) NULL', 'lastApprovedNet' => 'DECIMAL(14,2) NULL',
+            'lastApprovedLeadTime' => 'VARCHAR(60) NULL', 'lastApprovedAt' => 'DATETIME NULL', 'lastApprovedCustomer' => 'VARCHAR(255) NULL',
+            'lastApprovedPrNo' => 'VARCHAR(40) NULL', 'lastApprovedFirm' => 'VARCHAR(5) NULL', 'lastSupplierName' => 'VARCHAR(255) NULL', 'lastSupplierNet' => 'DECIMAL(14,2) NULL',
+        ]]], 'Approved price on products');
+    }
+
+    /** The approved price of one price-request item → its product (found by id or code); a code not in Products yet is added there. */
+    public static function recordApproved(string $prId): void
+    {
+        try {
+            self::productApprovalColumns();
+            $s = db()->prepare('SELECT r.*, b.requestNo, b.firm, c.companyName FROM `PriceRequest` r LEFT JOIN `PriceRequestBatch` b ON b.id=r.batchId LEFT JOIN `Customer` c ON c.id=r.customerId WHERE r.id=?');
+            $s->execute([$prId]);
+            $r = $s->fetch();
+            if (!$r || $r['status'] !== 'APPROVED' || $r['approvedPrice'] === null) return;
+            $code = trim((string) $r['itemCode']);
+            $pid = $r['productId'] ?: null;
+            if (!$pid && $code !== '') { $f = db()->prepare('SELECT id FROM `Product` WHERE UPPER(itemCode)=UPPER(?) LIMIT 1'); $f->execute([$code]); $pid = $f->fetchColumn() ?: null; }
+            if (!$pid && $code !== '') {   // a new code → into the product list, with the approved price as its price
+                $pid = gen_id();
+                db()->prepare('INSERT INTO `Product` (id, itemCode, productName, description, unit, standardPrice, category, brand, isCustom, isActive, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,1,1,?,?)')
+                    ->execute([$pid, mb_substr($code, 0, 100), mb_substr((string) ($r['productName'] ?: $code), 0, 255), 'Added from price request ' . ($r['requestNo'] ?? ''), $r['unit'] ?: 'PCS',
+                        (float) $r['approvedPrice'], $r['category'] ?: null, $r['brand'] ?: null, now_sql(), now_sql()]);
+                db()->prepare('UPDATE `PriceRequest` SET productId=? WHERE id=?')->execute([$pid, $prId]);
+            }
+            if (!$pid) return;
+            $net = round((float) $r['approvedPrice'] * (1 - ((float) ($r['approvedDiscount'] ?? 0)) / 100), 2);
+            $snet = $r['supplierPrice'] !== null ? round((float) $r['supplierPrice'] * (1 - ((float) ($r['supplierDiscount'] ?? 0)) / 100), 2) : null;
+            db()->prepare('UPDATE `Product` SET lastApprovedPrice=?, lastApprovedDiscount=?, lastApprovedNet=?, lastApprovedLeadTime=?, lastApprovedAt=?, lastApprovedCustomer=?, lastApprovedPrNo=?, lastApprovedFirm=?,
+                lastSupplierName=?, lastSupplierNet=?, updatedAt=? WHERE id=?')
+                ->execute([(float) $r['approvedPrice'], $r['approvedDiscount'], $net, $r['approvedLeadTime'], $r['respondedAt'] ?: now_sql(), $r['companyName'], $r['requestNo'], $r['firm'],
+                    $r['supplierName'], $snet, now_sql(), $pid]);
+        } catch (Throwable $e) { error_log('recordApproved: ' . $e->getMessage()); }
+    }
+
+    // GET /api/price-requests/approved-prices?codes=A,B — last approved price per product code (Products / Stock pages)
+    public function approvedPrices(): void
+    {
+        $auth = authenticate();
+        self::productApprovalColumns();
+        $codes = array_values(array_filter(array_map(fn($c) => strtoupper(trim($c)), explode(',', (string) qp('codes', '')))));
+        $codes = array_slice(array_unique($codes), 0, 500);
+        $out = [];
+        if ($codes) {
+            $in = implode(',', array_fill(0, count($codes), '?'));
+            $s = db()->prepare("SELECT itemCode, lastApprovedPrice, lastApprovedDiscount, lastApprovedNet, lastApprovedLeadTime, lastApprovedAt, lastApprovedCustomer, lastApprovedPrNo, lastApprovedFirm, lastSupplierName, lastSupplierNet
+                FROM `Product` WHERE lastApprovedPrice IS NOT NULL AND UPPER(itemCode) IN ($in)");
+            $s->execute($codes);
+            $sup = (ROLE_LEVELS[$auth['role']] ?? 0) >= ROLE_LEVELS['ADMIN'];   // supplier only for Admin and up
+            foreach ($s->fetchAll() as $r) {
+                $k = strtoupper($r['itemCode']);
+                $out[$k] = ['price' => (float) $r['lastApprovedPrice'], 'discount' => $r['lastApprovedDiscount'] === null ? null : (float) $r['lastApprovedDiscount'], 'net' => (float) $r['lastApprovedNet'],
+                    'leadTime' => $r['lastApprovedLeadTime'], 'at' => $r['lastApprovedAt'], 'customer' => $r['lastApprovedCustomer'], 'prNo' => $r['lastApprovedPrNo'], 'firm' => $r['lastApprovedFirm']]
+                    + ($sup ? ['supplier' => $r['lastSupplierName'], 'supplierNet' => $r['lastSupplierNet'] === null ? null : (float) $r['lastSupplierNet']] : []);
+            }
+        }
+        sendSuccess(['prices' => $out]);
     }
 
     // PATCH /api/price-requests/batch/:id/propose (Admin / Super Admin) — the admin picks the supplier

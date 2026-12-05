@@ -1,3 +1,27 @@
+# Update — 7 Dec: quotation "Authorised by" pick-list, price request supplier pick-list + net boxes + margin, approved price on Products and Stock
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed. New product columns are added by themselves.
+
+1. **Quotation (TMS and APJ) → Authorised by / Designation are pick-lists.**
+   - **Authorised by** lists every user. Picking a name fills in that person's **designation**, from the user's profile / organization chart.
+   - **Designation** lists everyone's designations plus the usual ones (Director, Sales Manager, Sales & Application Engineer…).
+   - **✎ Other — type it** on both lets you write anything.
+   - Saved quotations, drafts and the PDF work as before.
+2. **Price requests → Supplier is a pick-list of your Vendors.** Choose one, or **✎ Other — type the name** for a supplier not in Vendors. "Use this supplier" (from supplier quotes) still fills it.
+3. **Customer net box** next to the customer price and discount: e.g. ₹2,978 − 15% = **₹2,531.30**.
+   - Under it, the **margin** against the supplier net: e.g. Margin ₹595.60 (23.5%).
+   - Colours: green; amber under 10%; red for a loss.
+4. **Supplier net box** next to the supplier lead time: e.g. ₹2,978 − 35% = **₹1,935.70** (it was a line of small text).
+5. **Approved price → Products and Stock.**
+   - **On the product:** when the Super Admin approves a price, it is kept on that product — price, discount, net, lead time, customer, PR number, date, and the supplier with their net.
+   - **Products page:** shows "✓ Approved ₹2,531.3 net (₹2,978 − 15%)" under each product's price. Hover for the customer, date and PR number.
+   - **Stock page:** has a new **Approved price** column.
+   - **New codes:** an approved item code that was not in Products yet is **added to Products** (marked Custom, price = approved price, brand and category from the request).
+   - **Prices are not overwritten:** the product's own price and the stock net price stay as they are.
+   - **Who sees the supplier:** sales engineers see the approved price but never the supplier.
+
+---
+
 # Update — 6 Dec: CEO Desk quotation → Quotations page in one step (TMS / APJ, lead time per item); Outlook opens the mail ready to edit, text unchanged
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed.
