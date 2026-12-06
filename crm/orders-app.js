@@ -285,6 +285,7 @@
       el('div', { class: 'flex items-center justify-between gap-3 flex-wrap' }, [
         el('h1', { class: 'page-title', text: 'Orders' }),
         el('div', { class: 'flex gap-2 flex-wrap' }, [
+          el('a', { class: 'btn-secondary', id: 'ox-supplied-btn', href: '/orders/supplied/', style: 'text-decoration:none' }, ['📦 Supplied master']),   // v11.66
           el('button', { class: 'btn-secondary', id: 'ox-reg-btn', onclick: function () { toggleReg(); } }, [ic('repeat'), ' Stock reminders & regular items']),
           el('button', { class: 'btn-primary', onclick: function () { openOrderDialog(null, load); } }, [ic('plus'), ' New order'])
         ])

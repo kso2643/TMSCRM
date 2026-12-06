@@ -282,12 +282,28 @@
   function render() {
     clear(ROOT);
     var u = me();
+    var topFile = el('input', { type: 'file', accept: '.xlsx', style: 'display:none', id: 'cp-upload-file' });
+    topFile.addEventListener('change', function () {
+      var fl = topFile.files[0]; if (!fl) return;
+      if (!confirm('Upload “' + fl.name + '”? Rows are added to the register; rows uploaded before from the same sheet are updated, not duplicated.' + (canSeeAll() ? '' : '\nThey are put under your name.'))) { topFile.value = ''; return; }
+      var fd = new FormData(); fd.append('file', fl);
+      var b = document.getElementById('cp-upload-top'); if (b) { b.disabled = true; b.textContent = 'Uploading…'; }
+      fetch(API + '/api/cpr/import', { method: 'POST', headers: { Authorization: 'Bearer ' + (token() || '') }, body: fd })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok || j.success === false) throw new Error(j.message || 'Upload failed'); return j; }); })
+        .then(function (j) { toast(j.message); setTimeout(function () { location.reload(); }, 1200); })
+        .catch(function (e) { toast(e.message, 'err'); })
+        .then(function () { if (b) { b.disabled = false; b.textContent = '⬆ Upload Excel'; } topFile.value = ''; });
+    });
     ROOT.appendChild(el('div', { class: 'cp-head' }, [
       el('div', {}, [
         el('h1', { text: 'CPR · Customer opportunity register' }),
         el('p', { text: canSeeAll() ? 'All sales engineers · weekly review every Saturday' : 'Your opportunities · weekly review every Saturday' })
       ]),
       el('div', { class: 'cp-actions' }, [
+        // v11.66: the Excel template + upload right here (it was only on the reports tab, for managers)
+        el('button', { class: 'cp-btn', type: 'button', id: 'cp-tpl-top', text: '⬇ Excel template', onclick: function () { download('/cpr/template', 'CPR-template.xlsx').catch(function (e) { toast(e.message, 'err'); }); } }),
+        el('button', { class: 'cp-btn grn', type: 'button', id: 'cp-upload-top', title: canSeeAll() ? 'Upload the CPR Excel — rows are added or updated' : 'Upload your opportunities — they are put under your name', text: '⬆ Upload Excel', onclick: function () { topFile.click(); } }),
+        topFile,
         el('button', { class: 'cp-btn pri', type: 'button', id: 'cp-add', onclick: function () { openForm(null); } }, [el('span', { text: '＋' }), 'Add opportunity'])
       ])
     ]));

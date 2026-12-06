@@ -647,7 +647,9 @@ class CprController
     public function import(): void
     {
         $auth = authenticate();
-        require_manager($auth);
+        // v11.66: engineers can upload too — their rows are put under their own name
+        $mgr = in_array($auth['role'], ['SUPER_ADMIN', 'ADMIN', 'MANAGER'], true);
+        if (!$mgr && !in_array($auth['role'], ['SALES', 'SALES_ENGINEER'], true)) require_manager($auth);
         @set_time_limit(300);
         if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) sendError('Please choose the CPR Excel file (.xlsx).', 400);
         try {
@@ -717,6 +719,7 @@ class CprController
                 $v['status'] = $v['status'] ?? 'Trial planned';
                 $u = $userByName[strtolower($v['seName'] ?? '')] ?? null;
                 $v['seId'] = $u['id'] ?? null;
+                if (!$mgr) { $v['seId'] = $auth['id']; $v['seName'] = mb_substr((string) ($auth['name'] ?? $v['seName'] ?? ''), 0, 120); }
                 $v['customerId'] = $custByName[self::normName($cust)] ?? null;
                 // Same row content → same key, so re-importing the sheet updates instead of
                 // duplicating. Identical rows within one sheet are numbered so none is merged away.

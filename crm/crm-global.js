@@ -76,7 +76,7 @@
   })();
   // Excel template + upload (v11.57) on the pages that keep lists of records.
   (function loadBulk() {
-    if (window.__bulkImport || !/^\/(vendors|customers|hr|tasks|md-desk|appointments|fuel-expense|accounts)\/?$/.test(path)) return;
+    if (window.__bulkImport || !/^\/(vendors|customers|hr|tasks|md-desk|appointments|fuel-expense|accounts|meetings|orders\/supplied)\/?$/.test(path)) return;
     var me = document.currentScript || document.querySelector('script[src*="crm-global.js"]');
     var v = me && /[?&]v=([^&]+)/.exec(me.getAttribute('src') || '');
     var sc = document.createElement('script');

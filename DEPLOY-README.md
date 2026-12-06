@@ -1,3 +1,36 @@
+# Update — 8 Dec: Supplied master, Quotation dashboard, CPR template + upload on top, more Excel uploads
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed. The new table (SupplyRecord) is created by itself.
+
+1. **Orders → 📦 Supplied master** (new page) — what we supplied to which customer, and when.
+   - **What's in it:** every item marked **supplied on the Orders page** (supplied date, qty supplied, rate, value, invoice no., order / PO no., engineer), plus **old supplies from the Excel template**.
+   - **Adding old data:** **⬇ Template** → fill one row per item supplied (date, customer, item code, product, brand, qty, rate or value, invoice / DC / PO no., company, engineer) → **⬆ Upload Excel**.
+     - The upload is checked first: new / problems per row. Nothing is saved until **Save**.
+     - Uploading the same rows twice is refused.
+     - The customer doesn't have to be in Customers already; it's linked when the name matches.
+   - **Views:** **Item lines** (newest first), **Customer-wise** (value, items, last supplied — tap a customer to see everything supplied to them) and **Item-wise** (qty, customers, value).
+   - **Filters:** customer, item / brand / invoice no., dates, TMS / APJ, from Orders or uploaded. **⤓ Excel** gives the same list.
+   - **Who sees what:** engineers see the supplies of their own customers. Admin / Super Admin can remove a wrongly uploaded line.
+2. **Quotations → 📊 Dashboard** (new page, orange button in the top bar of the Quotations page).
+   - **Period:** This month / Last 3 months / This financial year / Last 12 months / All time, or any dates.
+   - **Filters:** TMS / APJ, brand, customer, engineer, value from–to.
+   - **Number boxes:** quotations, total value, average, customers, brands.
+   - **Date-wise:** chart by month (by day for short periods). Tap a bar for that month.
+   - **Brand-wise, Customer-wise, Engineer-wise, Value-wise** (under ₹50k / ₹50k–1 L / ₹1–5 L / ₹5–10 L / over ₹10 L) — tap any bar to filter by it.
+   - **The quotation list:** with brands and **👁 Preview** of the PDF.
+   - **Where the brand comes from:** the product list, or the "… — Brand" text in the item description.
+   - **Who sees what:** engineers see their own quotations.
+3. **CPR → ⬇ Excel template / ⬆ Upload Excel at the top of the page.**
+   - Before, they were only on the reports tab and only for managers.
+   - Engineers can upload too; their rows are put under their own name.
+   - Re-uploading the same sheet updates instead of duplicating.
+4. **Excel template + upload on more pages:**
+   - **New this time:** **Meetings** (past visits / calls with summary and next follow-up) and **Supplied master**.
+   - **Already had it:** Customers, Vendors, HR, Tasks / CEO Desk, Appointments, Petty cash, Accounts, CPR, Products, Stock, Price requests, Sales report, Outstanding days.
+   - **Without an Excel upload (on purpose):** pages that hold files (catalogues, documents), settings, approvals, and records that need their own steps (trials, orders with PO files, quotations, leave, attendance).
+
+---
+
 # Update — 7 Dec (second): quotation "Authorised by" list readable
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once.

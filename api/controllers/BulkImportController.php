@@ -7,7 +7,7 @@
  *   GET  /api/bulk                        which pages this person may upload to
  *
  * Pages: vendors, customers, hr (fill in details of existing employees), tasks, appointments,
- * petty-cash, accounts. (Products, Stock, Price requests, Sales report, CPR and vendor price lists
+ * petty-cash, accounts, supplied (Orders → Supplied master), meetings. (Products, Stock, Price requests, Sales report, CPR and vendor price lists
  * keep their own templates.)
  *
  * The upload is checked row by row first: each row shows "new", "update", "no change" or what is
@@ -260,6 +260,77 @@ class BulkImportController
                 'before' => function (array &$row) { $row['mode'] = $row['mode'] ?? 'CASH'; if ($row['type'] === 'OUT' && empty($row['category'])) $row['category'] = 'Other'; },
                 'extra' => fn($a) => ['createdById' => $a['id']],
             ],
+            // v11.66: old supplies → Orders → Supplied master
+            'supplied' => [
+                'title' => 'Supplied master', 'file' => 'supplied-master-template.xlsx', 'createOnly' => true, 'can' => fn($a) => true,
+                'help' => 'One row per item supplied (old supplies, before the CRM, or from Tally). The customer does not have to be on the Customers page — it is linked when the name matches. Value = Qty × Rate when Value is blank. Items marked supplied on the Orders page come in by themselves — do not upload those again.',
+                'cols' => [
+                    ['supplyDate', 'Supplied date', 1, 'date', '15-08-2025', 'Date of the invoice / DC'],
+                    ['customerName', 'Customer', 1, 'text', 'Velavan Industries', 'max' => 255],
+                    ['itemCode', 'Item code', 0, 'text', 'ZE-6D-4F', 'max' => 100],
+                    ['productName', 'Product / description', 1, 'text', '6 mm 4 flute end mill', 'max' => 255],
+                    ['brand', 'Brand', 0, 'text', 'Zecha', 'max' => 100],
+                    ['category', 'Category', 0, 'text', 'End mills', 'max' => 100],
+                    ['quantity', 'Qty', 1, 'number', '10'],
+                    ['unit', 'Unit', 0, 'text', 'Nos', 'max' => 20],
+                    ['unitPrice', 'Rate', 0, 'number', '1450', 'Net rate per unit (₹)'],
+                    ['value', 'Value', 0, 'number', '', 'blank = Qty × Rate'],
+                    ['invoiceNo', 'Invoice no.', 0, 'text', 'TMS/25-26/0412', 'max' => 80],
+                    ['dcNo', 'DC no.', 0, 'text', '', 'max' => 80],
+                    ['poNumber', 'Customer PO no.', 0, 'text', '', 'max' => 80],
+                    ['firm', 'Company', 0, 'enum', 'TMS', 'options' => ['TMS' => 'TMS', 'APJ' => 'APJ']],
+                    ['engineerId', 'Sales engineer', 0, 'user', 'raj@tms.com', 'E-mail, employee ID or name (blank = the customer\'s engineer / you)'],
+                    ['notes', 'Notes', 0, 'text', '', 'max' => 2000],
+                ],
+                'table' => 'SupplyRecord',
+                'check' => function (array $v, ?array $old, array $a) {
+                    if (isset($v['quantity']) && $v['quantity'] <= 0) return 'Qty must be more than 0';
+                    if (($v['supplyDate'] ?? '') > date('Y-m-d')) return 'the supplied date is in the future';
+                    $s = db()->prepare('SELECT id FROM `SupplyRecord` WHERE supplyDate=? AND LOWER(customerName)=LOWER(?) AND LOWER(COALESCE(itemCode, productName))=LOWER(?) AND COALESCE(invoiceNo,\'\')=? LIMIT 1');
+                    $s->execute([$v['supplyDate'], $v['customerName'], $v['itemCode'] ?? $v['productName'], $v['invoiceNo'] ?? '']);
+                    if ($s->fetch()) return 'already uploaded (same date, customer, item and invoice)';
+                    return null;
+                },
+                'before' => function (array &$row, array $a) {
+                    $c = db()->prepare('SELECT id, createdById FROM `Customer` WHERE LOWER(TRIM(companyName))=LOWER(TRIM(?)) LIMIT 1'); $c->execute([$row['customerName']]);
+                    $cu = $c->fetch();
+                    $row['customerId'] = $cu['id'] ?? null;
+                    if (empty($row['engineerId'])) $row['engineerId'] = $cu['createdById'] ?? $a['id'];
+                    if (!isset($row['value']) && isset($row['unitPrice'])) $row['value'] = round($row['quantity'] * $row['unitPrice'], 2);
+                    $row['firm'] = $row['firm'] ?? 'TMS';
+                },
+                'extra' => fn($a) => ['createdById' => $a['id']],
+            ],
+            // v11.66: past meetings / visits → Meetings & follow-ups
+            'meetings' => [
+                'title' => 'Meetings', 'file' => 'meetings-template.xlsx', 'createOnly' => true, 'can' => fn($a) => true,
+                'help' => 'One row per meeting / visit already done (e.g. from a diary or an old sheet). They are added as completed meetings with the summary and the next follow-up. Engineers add their own; Admins / Managers can give a meeting to an engineer.',
+                'cols' => [
+                    ['customerId', 'Customer', 1, 'customer', 'Velavan Industries', 'Exact customer name as on the Customers page'],
+                    ['meetingDate', 'Date', 1, 'date', '20-11-2026'],
+                    ['meetingType', 'Type', 0, 'enum', 'Visit', 'options' => ['VISIT' => 'Visit', 'CALL' => 'Call', 'ONLINE' => 'Online', 'TRIAL_SUPPORT' => 'Trial support', 'QUOTATION_DISCUSSION' => 'Quotation discussion', 'TECHNICAL_DISCUSSION' => 'Technical discussion']],
+                    ['summary', 'Summary', 1, 'text', 'Discussed 6 mm end mill trial', 'max' => 4000],
+                    ['customerRequirements', 'Requirements', 0, 'text', '', 'max' => 4000],
+                    ['actionItems', 'Action items', 0, 'text', '', 'max' => 4000],
+                    ['nextFollowUp', 'Next follow-up', 0, 'date', '27-11-2026'],
+                    ['status', 'Status', 0, 'enum', 'Follow up pending', 'options' => ['FOLLOW_UP_PENDING' => 'Follow up pending', 'NEW_LEAD' => 'New lead', 'TRIAL_PLANNED' => 'Trial planned', 'TRIAL_COMPLETED' => 'Trial completed', 'PENDING_CUSTOMER_RESPONSE' => 'Pending customer response', 'CLOSED' => 'Closed', 'LOST' => 'Lost']],
+                    ['userId', 'Engineer', 0, 'user', 'raj@tms.com', 'blank = you'],
+                ],
+                'table' => 'Meeting',
+                'check' => function (array $v, ?array $old, array $a) {
+                    if (!empty($v['userId']) && $v['userId'] !== $a['id'] && !is_admin_tier($a['role'])) return 'only Admins / Managers can add meetings for other people';
+                    if (($v['meetingDate'] ?? '') > date('Y-m-d')) return 'the date is in the future — plan it as an appointment';
+                    return null;
+                },
+                'before' => function (array &$row, array $a) {
+                    $row['userId'] = $row['userId'] ?? $a['id'];
+                    $row['meetingType'] = $row['meetingType'] ?? 'VISIT';
+                    $row['status'] = $row['status'] ?? (!empty($row['nextFollowUp']) ? 'FOLLOW_UP_PENDING' : 'CLOSED');
+                    $row['meetingDate'] .= ' 10:00:00';
+                    if (!empty($row['nextFollowUp'])) $row['nextFollowUp'] .= ' 10:00:00';
+                },
+                'extra' => fn($a) => ['followUpPriority' => 'MEDIUM', 'isGeoVerified' => 0, 'timerPausedSeconds' => 0, 'reminderSent' => 0, 'jointVisit' => 0],
+            ],
             'accounts' => [
                 'title' => 'Accounts entries', 'file' => 'accounts-entries-template.xlsx', 'createOnly' => true,
                 'can' => fn($a) => in_array($a['role'], ['SUPER_ADMIN', 'ADMIN', 'ACCOUNTS'], true),
@@ -327,7 +398,7 @@ class BulkImportController
         try {
             match ($key) {
                 'vendors' => new VendorController(), 'accounts' => new AccountsController(), 'petty-cash' => new PettyCashController(),
-                'tasks' => new TaskController(), 'appointments' => new AppointmentController(), default => null,
+                'tasks' => new TaskController(), 'appointments' => new AppointmentController(), 'supplied' => new SupplyController(), default => null,
             };
         } catch (Throwable $e) { /* page tables are created on first use */ }
         return $p;

@@ -15,6 +15,7 @@
   var PAGES = {
     '/vendors/': [['vendors', h1()]], '/customers/': [['customers', h1()]], '/hr/': [['hr', h1()]], '/appointments/': [['appointments', h1()]], '/accounts/': [['accounts', h1()]],
     '/tasks/': [['tasks', h1('Tasks')]], '/md-desk/': [['tasks', h1('Tasks')]],
+    '/orders/supplied/': [['supplied', h1('Supplied master')]], '/meetings/': [['meetings', h1()]],   // v11.66
     '/fuel-expense/': [['petty-cash', function () { var x = document.getElementById('pc-excel'); return x && x.offsetParent !== null ? [x.parentNode, 'append'] : null; }]]
   };
   var path = location.pathname.replace(/\/?$/, '/');

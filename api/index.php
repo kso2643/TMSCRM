@@ -103,6 +103,8 @@ require __DIR__ . '/controllers/PurchaseOrderController.php';
 require __DIR__ . '/controllers/MdDeskController.php';
 require __DIR__ . '/controllers/AccountsController.php';
 require __DIR__ . '/controllers/AgeingController.php';
+require __DIR__ . '/controllers/SupplyController.php';
+require __DIR__ . '/controllers/QuotationDashboardController.php';
 require __DIR__ . '/controllers/SupplierQuoteController.php';
 require __DIR__ . '/controllers/CatalogController.php';
 require __DIR__ . '/controllers/OptionController.php';
@@ -778,6 +780,15 @@ try {
             default => sendError('Route not found', 404),
         };
     }
+    elseif ($c0 === 'supplied') {
+        $ctrl = new SupplyController();
+        match (true) {
+            $method === 'GET'    && $c1 === ''        => $ctrl->index(),
+            $method === 'GET'    && $c1 === 'export'  => $ctrl->export(),
+            $method === 'DELETE' && $c1 !== ''        => $ctrl->delete($c1),
+            default => sendError('Route not found', 404),
+        };
+    }
     elseif ($c0 === 'accounts' && $c1 === 'ageing') {
         $ctrl = new AgeingController();
         match (true) {
@@ -1089,6 +1100,7 @@ try {
         $ctrl = new QuotationController(); $exp = new ExportController();
         match (true) {
             $method === 'GET'   && $c1 === 'stats'                   => $ctrl->stats(),
+            $method === 'GET'   && $c1 === 'dashboard'               => (new QuotationDashboardController())->dashboard(),
             $method === 'GET'   && $c1 === 'next-number'             => $ctrl->nextNumber(),
             $method === 'GET'   && $c1 === 'export'                  => $exp->exportQuotations(),
             $method === 'GET'   && $c1 === ''                        => $ctrl->index(),
