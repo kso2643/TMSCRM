@@ -1,3 +1,31 @@
+# Update — 8 Dec (second): Excel upload for Orders and Quotations
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. One new column (CustomerOrder.importedAt) is added by itself.
+
+**Where:** **⬇ Template / ⬆ Upload Excel** next to the title on the **Orders** page, and in the top bar of the **Quotations** page (next to 📊 Dashboard).
+
+**How the sheet works:** **one row per item.** Rows with the same **Order no. / Quotation no.** become one order / quotation. Leave the number blank and rows with the same customer + date + company become one, and the next number is given.
+
+The upload is checked first — you see each order / quotation with its items and value, and any problems by row. Nothing is saved until **Save**.
+
+1. **Orders** — order no., date, customer, TMS / APJ, customer PO no., engineer, item code, product, brand, qty, unit, rate, **supplied date**, notes.
+   - **Your old order number** is kept.
+   - **Supplied date:** a line with a supplied date is marked supplied on that date. An order with every line supplied is marked delivered.
+   - **Supplied master:** those supplied lines also show there.
+   - **Stock:** uploaded (old) orders never take anything out of stock.
+   - **New item codes** wait for a Manager / Admin to confirm the code, as with typed orders.
+   - **Invoices** are not created from the sheet, so old invoices don't appear as unpaid in Accounts.
+2. **Quotations** — quotation no., date, customer, TMS / APJ, engineer, kind attn, subject, item code, product, brand, qty, unit, rate, disc %, delivery / lead time, item notes, payment terms, validity.
+   - **Numbering:** your old number is kept. A blank number gets this year's next number with the engineer's initials.
+   - **Signature:** the quotation is signed by the engineer with the right company name.
+   - **Brand:** written after the description ("6 mm end mill — Zecha"), so the Quotation dashboard counts it.
+3. **Safety checks:**
+   - A number already in the CRM is refused, so uploading the same file twice does nothing.
+   - A customer not on the Customers page is shown as a problem.
+   - Engineers can upload their own; only Admins can give orders / quotations to other engineers.
+
+---
+
 # Update — 8 Dec: Supplied master, Quotation dashboard, CPR template + upload on top, more Excel uploads
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Keep `api/uploads/` and `api/.env`. No new phone app needed. The new table (SupplyRecord) is created by itself.

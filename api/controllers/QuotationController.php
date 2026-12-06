@@ -290,7 +290,13 @@ class QuotationController
     public function create(): void
     {
         $auth = authenticate();
-        $b = request_body();
+        $id = $this->insertQuotation(request_body(), $auth);
+        $this->show($id);
+    }
+
+    /** v11.67: the body of create() — also used by the Excel upload of quotations. Returns the new id. */
+    public function insertQuotation(array $b, array $auth): string
+    {
         $customerId = $b['customerId'] ?? '';
         $items      = $b['items'] ?? [];
         if (!$customerId)     sendError('Customer is required.', 400);
@@ -358,7 +364,7 @@ class QuotationController
         }
         log_activity($auth['id'], 'QUOTATION_CREATED', 'Quotation', $id,
             ['quotationNumber'=>$quotationNumber,'customerId'=>$customerId,'totalAmount'=>$totalAmount]);
-        $this->show($id);
+        return $id;
     }
 
     // PUT /api/quotations/:id

@@ -192,6 +192,8 @@ class OrderController
                     'orderValue'             => 'DECIMAL(14,2) NULL',
                     // customer's PO number (read from the PO PDF or typed)
                     'poNumber'               => 'VARCHAR(80) NULL',
+                    // v11.67: uploaded from Excel (old orders) — their supplied lines never move stock
+                    'importedAt'             => 'DATETIME NULL',
                     'createdAt'              => 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
                     'updatedAt'              => 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
                 ],
@@ -966,6 +968,41 @@ class OrderController
         StockLedger::syncOrder($id, $auth['id']); // supplied lines come out of stock (undo puts them back)
         log_activity($auth['id'], 'ORDER_CREATED', 'CustomerOrder', $id, ['customer' => $customer['companyName'], 'orderType' => $orderType]);
         $this->show($id, 201);
+    }
+
+    /**
+     * v11.67: an order from the Excel upload (old / historical orders). No PO file; the order no. from the sheet is
+     * kept when free; lines with a supplied date are marked supplied — and the order is marked imported, so its
+     * supplied lines never take stock out (they were supplied long ago). Returns the new id.
+     */
+    public function insertImported(array $b, array $auth): string
+    {
+        $items = $this->parseItems($b['items'] ?? []);
+        if (!$items) throw new RuntimeException('no item lines');
+        $firm = in_array($b['firm'] ?? '', ['TMS', 'APJ'], true) ? $b['firm'] : 'TMS';
+        $engineerId = $b['engineerId'] ?: $auth['id'];
+        $orderDate = $b['orderDate'] ?: date('Y-m-d');
+        $id = gen_id();
+        db()->prepare('INSERT INTO `CustomerOrder` (id,customerId,engineerId,orderType,verbalDetails,orderDate,deliveryStatus,notes,createdAt,updatedAt) VALUES (?,?,?,\'VERBAL\',?,?,\'PENDING\',?,?,?)')
+            ->execute([$id, $b['customerId'], $engineerId, $b['verbalDetails'] ?: 'Uploaded from Excel', $orderDate, $b['notes'] ?: null, now_sql(), now_sql()]);
+        $no = trim((string) ($b['orderNo'] ?? ''));
+        if ($no !== '') { $c = db()->prepare('SELECT 1 FROM `CustomerOrder` WHERE orderNo=?'); $c->execute([$no]); if ($c->fetch()) $no = ''; }
+        db()->prepare('UPDATE `CustomerOrder` SET firm=?, orderNo=?, poNumber=?, importedAt=? WHERE id=?')
+            ->execute([$firm, $no !== '' ? mb_substr($no, 0, 24) : self::nextOrderNo($engineerId, $orderDate, $firm), ($b['poNumber'] ?? '') ?: null, now_sql(), $id]);
+        $this->replaceItems($id, $items);
+        // supplied lines (date given in the sheet)
+        $sup = $b['supplied'] ?? [];
+        $rows = $this->fetchItems($id); $all = true; $last = null;
+        foreach ($rows as $k => $r) {
+            $d = $sup[$k] ?? null;
+            if ($d) { db()->prepare('UPDATE `CustomerOrderItem` SET supplied=1, suppliedAt=?, suppliedQty=quantity WHERE id=?')->execute([$d . ' 10:00:00', $r['id']]); if (!$last || $d > $last) $last = $d; }
+            else $all = false;
+        }
+        if ($rows && $all) db()->prepare("UPDATE `CustomerOrder` SET deliveryStatus='DELIVERED', deliveredDate=? WHERE id=?")->execute([$last, $id]);
+        $ov = array_sum(array_map(fn($i) => (float) $i['quantity'] * (float) ($i['unitPrice'] ?? 0), $items));
+        if ($ov > 0) db()->prepare('UPDATE `CustomerOrder` SET orderValue=? WHERE id=?')->execute([round($ov, 2), $id]);
+        log_activity($auth['id'], 'ORDER_IMPORTED', 'CustomerOrder', $id, ['items' => count($items)]);
+        return $id;
     }
 
     // PUT /api/orders/:id  (JSON only — see uploadDocument() for attaching/replacing the PO file)

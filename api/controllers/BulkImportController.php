@@ -410,6 +410,7 @@ class BulkImportController
         $a = authenticate();
         $out = [];
         foreach (self::pages() as $k => $p) if (($p['can'])($a)) $out[$k] = $p['title'];
+        $out += GroupImportController::allowed($a);   // v11.67: Orders, Quotations
         sendSuccess(['pages' => $out]);
     }
 

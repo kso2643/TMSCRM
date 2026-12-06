@@ -16,6 +16,8 @@
     '/vendors/': [['vendors', h1()]], '/customers/': [['customers', h1()]], '/hr/': [['hr', h1()]], '/appointments/': [['appointments', h1()]], '/accounts/': [['accounts', h1()]],
     '/tasks/': [['tasks', h1('Tasks')]], '/md-desk/': [['tasks', h1('Tasks')]],
     '/orders/supplied/': [['supplied', h1('Supplied master')]], '/meetings/': [['meetings', h1()]],   // v11.66
+    '/orders/': [['orders', h1('Orders')]],   // v11.67: one row per item, grouped into orders
+    '/quotations/': [['quotations', function () { var x = document.getElementById('cs-dashboard'); return x ? [x, 'after'] : null; }]],
     '/fuel-expense/': [['petty-cash', function () { var x = document.getElementById('pc-excel'); return x && x.offsetParent !== null ? [x.parentNode, 'append'] : null; }]]
   };
   var path = location.pathname.replace(/\/?$/, '/');
@@ -107,7 +109,7 @@
       if (msg) dlg.appendChild(el('div', { style: 'color:#b91c1c;margin-top:8px', text: msg }));
       var n = c.new + c.update;
       var save = el('button', { class: 'bi-btn pri', type: 'button', id: 'bi-save', disabled: c.error || !n ? true : null,
-        text: c.error ? 'Fix the ' + c.error + ' row(s) with problems, then upload again' : n ? 'Save ' + n + ' row' + (n > 1 ? 's' : '') : 'Nothing to save',
+        text: c.error ? 'Fix the ' + c.error + ' ' + (KEY === 'orders' ? 'order' : KEY === 'quotations' ? 'quotation' : 'row') + '(s) with problems, then upload again' : n ? 'Save ' + n + ' ' + (KEY === 'orders' ? 'order' : KEY === 'quotations' ? 'quotation' : 'row') + (n > 1 ? 's' : '') : 'Nothing to save',
         onclick: function () {
           save.disabled = true; save.textContent = 'Saving…';
           send(file, true).then(function (j) { toast(j.message || 'Saved'); modal.remove(); setTimeout(function () { location.reload(); }, 900); })

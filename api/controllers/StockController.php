@@ -222,6 +222,8 @@ $tail"],
     public static function syncOrder(string $orderId, ?string $userId): void
     {
         try {
+            // v11.67: an old order uploaded from Excel was supplied long ago — it never takes stock out
+            try { $im = db()->prepare('SELECT importedAt FROM `CustomerOrder` WHERE id=?'); $im->execute([$orderId]); if ($im->fetchColumn()) return; } catch (Throwable $e) {}
             self::ensure();
             $want = [];
             $s = db()->prepare('SELECT itemCode, productId, SUM(CASE WHEN supplied=1 THEN quantity ELSE COALESCE(suppliedQty,0) END) AS q FROM `CustomerOrderItem` WHERE orderId=? GROUP BY itemCode, productId');

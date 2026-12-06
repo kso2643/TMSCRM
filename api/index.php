@@ -104,6 +104,7 @@ require __DIR__ . '/controllers/MdDeskController.php';
 require __DIR__ . '/controllers/AccountsController.php';
 require __DIR__ . '/controllers/AgeingController.php';
 require __DIR__ . '/controllers/SupplyController.php';
+require __DIR__ . '/controllers/GroupImportController.php';
 require __DIR__ . '/controllers/QuotationDashboardController.php';
 require __DIR__ . '/controllers/SupplierQuoteController.php';
 require __DIR__ . '/controllers/CatalogController.php';
@@ -1025,6 +1026,14 @@ try {
     }
 
     // ── Employee Ledger ──────────────────────────────────────────
+    elseif ($c0 === 'bulk' && in_array($c1, ['orders', 'quotations'], true)) {   // v11.67: one row per item, grouped
+        $ctrl = new GroupImportController();
+        match (true) {
+            $method === 'GET'  && $c2 === 'template' => $ctrl->template($c1),
+            $method === 'POST' && $c2 === 'import'   => $ctrl->import($c1),
+            default => sendError("Route /api/bulk/$c1 not found", 404),
+        };
+    }
     elseif ($c0 === 'bulk') {
         $ctrl = new BulkImportController();
         match (true) {
