@@ -1,3 +1,17 @@
+# Update — 10 Dec (second): CPC graph always on page 1 of the trial comparison PDF
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once. (This update also contains everything from the first 10 Dec update below.)
+
+- **The CPC graph is now always on page 1.**
+  - If the table and graph fit together, the graph goes under the table.
+  - Otherwise the graph goes right under the customer details, and the table carries on onto page 2.
+- **Page 2:** the rest of the table (if any), the cost-reduction banner, the remarks, the cost savings summary, and the other graphs side by side.
+- **Auto text size** still keeps a normal report on 2 pages.
+  - If you choose 12–16 pt, or every row of the table is filled, the report can run to 3 pages.
+  - The CPC graph stays on page 1 either way.
+
+---
+
 # Update — 10 Dec: Users + HR in one page (DAU / DEL codes, e-mail reuse, dashboard) and a bigger trial comparison PDF
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Four new columns on User (originalEmail, originalEmployeeCode, exitCode, exitAt) are added by themselves.

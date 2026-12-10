@@ -344,7 +344,7 @@ details.fmt ul{margin:6px 0 0 18px}
 :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 html { scroll-padding-top: env(safe-area-inset-top, 0px); }
 </style>
-<link rel="stylesheet" href="/motion.css?v=20261210a"/></head>
+<link rel="stylesheet" href="/motion.css?v=20261210b"/></head>
 <body>
 <div id="toasts" aria-live="polite"></div>
 
@@ -550,7 +550,7 @@ html { scroll-padding-top: env(safe-area-inset-top, 0px); }
         <div class="panel-body"><div id="cmp-charts" class="cmp-charts-live"></div></div>
       </div>
       <div class="panel" id="cmp-pdf-layout">
-        <div class="panel-head"><h2>PDF report layout</h2><span class="hint">Page 1: comparison table + CPC graph (moves to page 2 if the table fills page 1) &middot; Page 2: cost savings summary + the graphs</span></div>
+        <div class="panel-head"><h2>PDF report layout</h2><span class="hint">Page 1: details + CPC graph + comparison table &middot; Page 2: cost savings summary + the other graphs</span></div>
         <div class="panel-body">
           <div class="grid g5">
             <div class="field"><label for="c-pdfFont">Text size in the PDF</label><select id="c-pdfFont" data-cf="pdfFont"><option value="auto">Auto &ndash; biggest that keeps 2 pages</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="16">16</option></select></div>
@@ -2904,15 +2904,20 @@ async function buildCmpPdfBlob(R) {
   const planAt = fs => { const lw = Math.min(64, 40 + Math.max(0, fs - 8) * 3); ctx.padY = Math.max(0.9, fs * 0.12); return { fs: fs, labW: lw, colW: (W - lw) / n, p: planMatrix(ctx, idxs, fs, lw, (W - lw) / n, true) }; };
   /* Auto: the biggest text with table + CPC graph on page 1; if no size manages that, the biggest text
      with the table alone on page 1 (the CPC graph then leads page 2); else 8 pt and the table runs on */
-  let pick = null;
-  if (L.font !== 'auto') pick = planAt(sizes[0]);
+  /* v11.69: the CPC graph is always on page 1 - under the table when both fit, else right under the
+     details (above the table) and the table carries on to page 2 */
+  const aboveCh = Math.min(L.ch, 60);
+  const endAbove = t => { const room = bottom - (y + aboveCh + 4); const spill = t.p.total - room; return spill <= 0 ? 0 : ctx.MY + 16 + t.p.items[0].h + spill; };
+  let pick = null, cpcAbove = false;
+  if (L.font !== 'auto') { pick = planAt(sizes[0]); cpcAbove = !!cpcImg && cpcRoom(y + pick.p.total) < Math.min(L.ch, 45); }
   else {
     if (cpcImg) for (const fs of sizes) { const t = planAt(fs); if (cpcRoom(y + t.p.total) >= minCh) { pick = t; break; } }
-    if (!pick) for (const fs of sizes) { const t = planAt(fs); if (y + t.p.total + tail <= bottom) { pick = t; break; } }
-    if (!pick) for (const fs of [8, 7.5, 7]) { const t = planAt(fs); if (y + t.p.total <= bottom) { pick = t; break; } }   /* banner / remarks then open page 2 */
-    if (!pick) pick = planAt(8);
+    if (!pick && cpcImg) { cpcAbove = true; for (const fs of sizes.concat([7.5, 7])) { const t = planAt(fs); if (endAbove(t) + tail <= 100) { pick = t; break; } } }   /* page 2 still has room for the summary */
+    if (!pick && !cpcImg) for (const fs of sizes.concat([7.5, 7])) { const t = planAt(fs); if (y + t.p.total + tail <= bottom) { pick = t; break; } }
+    if (!pick) pick = planAt(8);   /* a very long table: 8 pt, the graphs then take a third page */
   }
   ctx.padY = Math.max(0.9, pick.fs * 0.12); ctx.cmpFont = pick.fs;
+  if (cpcAbove) { const ch = aboveCh, cw = ch * 2; doc.addImage(cpcImg.url, 'PNG', cmpChartX(ctx, L.align, cw), y, cw, ch); y += ch + 4; }
   const plan = pick.p, labW = pick.labW, colW = pick.colW;
   const head = plan.items[0]; const totalW = labW + colW * n;
   plan.items.forEach(it => {
@@ -2925,12 +2930,11 @@ async function buildCmpPdfBlob(R) {
     y += it.h;
   });
   y += 4;
-  /* the CPC graph goes under the table when it fits there (shrunk to no less than 50 mm high) */
-  let cpcLater = false;
-  if (cpcImg) {
-    const room = cpcRoom(y);
-    if (room >= minCh) { const ch = Math.min(L.ch, room), cw = ch * 2; doc.addImage(cpcImg.url, 'PNG', cmpChartX(ctx, L.align, cw), y, cw, ch); y += ch + 4; }
-    else cpcLater = true;
+  /* the CPC graph under the table (shrunk to no less than 45-50 mm high) */
+  const cpcLater = false;
+  if (cpcImg && !cpcAbove) {
+    const ch = Math.min(L.ch, cpcRoom(y)), cw = ch * 2;
+    doc.addImage(cpcImg.url, 'PNG', cmpChartX(ctx, L.align, cw), y, cw, ch); y += ch + 4;
   }
   if (hasBanner) {
     if (y + bannerH > bottom) { doc.addPage(); y = drawBand(ctx, ctx.MY, true, [R.customer, R.workpiece].filter(Boolean).join(' - ')) + 4; }
