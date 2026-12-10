@@ -44,6 +44,8 @@ class UserController
             'presentState' => 'VARCHAR(100) NULL', 'presentPincode' => 'VARCHAR(12) NULL',
             'presentAddressSameAsPermanent' => 'TINYINT(1) NOT NULL DEFAULT 0',
             'bankBranchName' => 'VARCHAR(150) NULL', 'upiId' => 'VARCHAR(100) NULL',
+            // v11.68: deactivated / deleted users get DAU-1001 / DEL-1001 and a renamed e-mail, so the e-mail can be used again
+            'originalEmail' => 'VARCHAR(255) NULL', 'originalEmployeeCode' => 'VARCHAR(40) NULL', 'exitCode' => 'VARCHAR(20) NULL', 'exitAt' => 'DATETIME NULL',
         ]]], 'User removal / family contacts / HR fields');
     }
 
@@ -95,8 +97,8 @@ class UserController
         $where = []; $params = [];
         if ($search) {
             $like = "%$search%";
-            $where[] = '(name LIKE ? OR email LIKE ? OR department LIKE ?)';
-            $params = array_merge($params, [$like, $like, $like]);
+            $where[] = '(name LIKE ? OR email LIKE ? OR department LIKE ? OR employeeCode LIKE ? OR originalEmail LIKE ? OR originalEmployeeCode LIKE ?)';
+            $params = array_merge($params, [$like, $like, $like, $like, $like, $like]);
         }
         if ($role) { $where[] = 'role=?'; $params[] = $role; }
         if ($isActive !== null) { $where[] = 'isActive=?'; $params[] = ($isActive === 'true' ? 1 : 0); }
@@ -110,7 +112,7 @@ class UserController
         $s2 = db()->prepare(
             "SELECT id,name,email,role,phone,department,avatar,isActive,isLocked,
                     twoFactorEnabled,lastLoginAt,sessionTimeout,
-                    employeeCode,designation,dateOfJoining,employmentType,createdAt,updatedAt
+                    employeeCode,designation,dateOfJoining,employmentType,createdAt,updatedAt,originalEmail,originalEmployeeCode,exitCode,exitAt
              FROM `User` $w ORDER BY name ASC LIMIT ? OFFSET ?"
         );
         $s2->execute(array_merge($params, [$limit, $offset]));
@@ -131,6 +133,8 @@ class UserController
     public function create(): void
     {
         $auth = authenticate(); require_admin($auth);
+        // v11.68: a user is created only with all the HR details and documents (Users → + Add user → POST /api/hr/employees)
+        sendError('Add new users with “+ Add user” on the Users page — every HR detail and document is needed before the login is created.', 400);
         $id = $this->createUser($auth, request_body());
         sendSuccess(['user' => $this->fetchSafe($id)], 'User created successfully', 201);
     }
@@ -302,29 +306,44 @@ class UserController
         if (!$target) sendError('User not found.', 404);
         self::guardTarget($auth, $target);
         if (qp('permanent', '') !== '1') {
+            $code = self::retire($id, 'DAU');
             db()->prepare('UPDATE `User` SET isActive=0 WHERE id=?')->execute([$id]);
-            log_activity($auth['id'], 'USER_DEACTIVATED', 'User', $id, ['name' => $target['name']]);
-            sendSuccess(['user' => $this->fetchSafe($id)], 'User deactivated');
+            log_activity($auth['id'], 'USER_DEACTIVATED', 'User', $id, ['name' => $target['name'], 'code' => $code, 'email' => $target['email']]);
+            sendSuccess(['user' => $this->fetchSafe($id), 'exitCode' => $code], 'User deactivated — now ' . $code . '. Their e-mail is free for a new person (the old employee code stays reserved for them).');
         }
-        $pdo = db();
-        try {
-            $pdo->beginTransaction();
-            // their own log / alert rows go with them; business records (quotations, meetings…) block the delete
-            foreach (['ActivityLog' => 'userId', 'AppointmentAlert' => 'userId', 'FollowUpAlert' => 'userId', 'Notification' => 'userId'] as $t => $c) {
-                try { $pdo->prepare("DELETE FROM `$t` WHERE `$c`=?")->execute([$id]); } catch (PDOException $e) { if ($e->getCode() !== '42S02') throw $e; }
-            }
-            $pdo->prepare('DELETE FROM `User` WHERE id=?')->execute([$id]);
-            $pdo->commit();
-            log_activity($auth['id'], 'USER_DELETED', 'User', null, ['name' => $target['name'], 'email' => $target['email']]);
-            sendSuccess(['deleted' => true], 'User "' . $target['name'] . '" deleted');
-        } catch (PDOException $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            if (($e->errorInfo[1] ?? 0) != 1451) throw $e;
-            db()->prepare('UPDATE `User` SET isActive=0, deletedAt=? WHERE id=?')->execute([now_sql(), $id]);
-            log_activity($auth['id'], 'USER_REMOVED', 'User', $id, ['name' => $target['name']]);
-            sendSuccess(['deleted' => false, 'removed' => true],
-                'User "' . $target['name'] . '" removed. They had quotations, meetings or other records, so those keep their name; the account can no longer log in and is hidden from the list.');
-        }
+        // v11.68: "delete" keeps the record (quotations, meetings, payroll… keep their name) under a DEL-1001 code
+        $code = self::retire($id, 'DEL');
+        db()->prepare('UPDATE `User` SET isActive=0, isLocked=0, deletedAt=? WHERE id=?')->execute([now_sql(), $id]);
+        log_activity($auth['id'], 'USER_DELETED', 'User', $id, ['name' => $target['name'], 'code' => $code, 'email' => $target['email']]);
+        sendSuccess(['deleted' => true, 'exitCode' => $code], 'User "' . $target['name'] . '" deleted — now ' . $code . '. Their e-mail is free for a new person; their old records keep their name.');
+    }
+
+    /** Next DAU-1001 / DEL-1001 number (never reused). */
+    private static function nextExit(string $kind): string
+    {
+        $k = 'seq:' . $kind;
+        $s = db()->prepare('SELECT v FROM `AppSetting` WHERE k=? FOR UPDATE'); $s->execute([$k]);
+        $n = max(1000, (int) $s->fetchColumn());
+        $s2 = db()->prepare('SELECT exitCode FROM `User` WHERE exitCode LIKE ?'); $s2->execute([$kind . '-%']);
+        foreach ($s2->fetchAll(PDO::FETCH_COLUMN) as $c) $n = max($n, (int) substr((string) $c, strlen($kind) + 1));
+        $n++;
+        db()->prepare('INSERT INTO `AppSetting` (k, v, updatedAt) VALUES (?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedAt=VALUES(updatedAt)')->execute([$k, (string) $n, now_sql()]);
+        return $kind . '-' . $n;
+    }
+
+    /** Deactivate / delete: the employee code becomes DAU-1001 / DEL-1001 and the e-mail raj@tms.com → raj-dau-1001@tms.com (originals kept). */
+    private static function retire(string $id, string $kind): string
+    {
+        $s = db()->prepare('SELECT email, employeeCode, originalEmail, originalEmployeeCode FROM `User` WHERE id=?'); $s->execute([$id]);
+        $u = $s->fetch();
+        $origEmail = $u['originalEmail'] ?: $u['email'];
+        $origCode = $u['originalEmployeeCode'] ?: (preg_match('/^(DAU|DEL)-\d+$/', (string) $u['employeeCode']) ? null : $u['employeeCode']);
+        $code = self::nextExit($kind);
+        $at = strrpos((string) $origEmail, '@');
+        $email = $at !== false ? substr($origEmail, 0, $at) . '-' . strtolower($code) . substr($origEmail, $at) : $origEmail . '-' . strtolower($code);
+        db()->prepare('UPDATE `User` SET email=?, employeeCode=?, originalEmail=?, originalEmployeeCode=?, exitCode=?, exitAt=? WHERE id=?')
+            ->execute([mb_substr($email, 0, 255), $code, $origEmail, $origCode, $code, now_sql(), $id]);
+        return $code;
     }
 
     // PATCH /api/users/:id/reset-password
@@ -365,9 +384,68 @@ class UserController
         $auth = authenticate(); require_admin($auth);
         self::ensure();
         $t = $this->fetchSafe($id); if ($t) self::guardTarget($auth, $t);
+        $s = db()->prepare('SELECT originalEmail, originalEmployeeCode, exitCode, email FROM `User` WHERE id=?'); $s->execute([$id]);
+        $u = $s->fetch();
+        if (!$u) sendError('User not found.', 404);
+        $msg = 'User reactivated';
+        if ($u['exitCode']) {
+            // v11.68: back to the original e-mail and employee code — if nobody else has them now
+            $b = request_body();
+            $email = strtolower(trim((string) ($b['email'] ?? '')) ?: (string) $u['originalEmail']);
+            $c = db()->prepare('SELECT name FROM `User` WHERE email=? AND id<>? LIMIT 1'); $c->execute([$email, $id]);
+            if ($other = $c->fetchColumn()) sendError('The e-mail ' . $email . ' is now used by ' . $other . '. Give this person a new e-mail to reactivate them.', 409, ['needEmail' => true]);
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) sendError('Enter a valid e-mail address.', 400, ['needEmail' => true]);
+            $code = $u['originalEmployeeCode'];
+            if ($code) { $c = db()->prepare('SELECT 1 FROM `User` WHERE employeeCode=? AND id<>?'); $c->execute([$code, $id]); if ($c->fetch()) $code = HrController::nextCode(preg_replace('/[-\s]?\d+$/', '', $code) ?: 'TMS'); }
+            db()->prepare('UPDATE `User` SET email=?, employeeCode=?, exitCode=NULL, exitAt=NULL, originalEmail=NULL WHERE id=?')->execute([$email, $code, $id]);
+            log_activity($auth['id'], 'USER_REACTIVATED', 'User', $id, ['was' => $u['exitCode'], 'email' => $email, 'code' => $code]);
+            $msg = 'User reactivated — ' . $email . ($code ? ' · ' . $code : '');
+        }
         $s = db()->prepare('UPDATE `User` SET isActive=1,isLocked=0,failedLoginCount=0,deletedAt=NULL WHERE id=?');
-        if (!$s->execute([$id]) || $s->rowCount() === 0) sendError('User not found.', 404);
-        sendSuccess(['user' => $this->fetchSafe($id)], 'User reactivated');
+        $s->execute([$id]);
+        sendSuccess(['user' => $this->fetchSafe($id)], $msg);
+    }
+
+    // GET /api/users/dashboard — the Users page dashboard (v11.68)
+    public function dashboard(): void
+    {
+        $auth = authenticate(); require_admin($auth);
+        self::ensure();
+        $hasCo = (bool) db()->query("SHOW COLUMNS FROM `User` LIKE 'company'")->fetch();
+        $all = db()->query('SELECT id, name, role, department, designation, employmentType, ' . ($hasCo ? 'company' : 'NULL AS company') . ', isActive, isLocked, deletedAt, exitCode, exitAt, dateOfJoining, dateOfBirth, createdAt, lastLoginAt, originalEmail, email, employeeCode, originalEmployeeCode FROM `User`')->fetchAll();
+        $active = array_values(array_filter($all, fn($u) => (int) $u['isActive'] === 1 && !$u['deletedAt']));
+        $deact = array_values(array_filter($all, fn($u) => (int) $u['isActive'] === 0 && !$u['deletedAt']));
+        $deleted = array_values(array_filter($all, fn($u) => (bool) $u['deletedAt']));
+        $count = function (array $list, string $k, string $blank = 'Not set') { $o = []; foreach ($list as $u) { $v = trim((string) ($u[$k] ?? '')) ?: $blank; $o[$v] = ($o[$v] ?? 0) + 1; } arsort($o); return $o; };
+        $months = [];
+        for ($i = 11; $i >= 0; $i--) { $m = date('Y-m', strtotime(date('Y-m-01') . " -$i months")); $months[$m] = ['month' => $m, 'joined' => 0, 'left' => 0]; }
+        foreach ($all as $u) {
+            $j = substr((string) ($u['dateOfJoining'] ?: $u['createdAt']), 0, 7); if (isset($months[$j])) $months[$j]['joined']++;
+            $x = substr((string) $u['exitAt'], 0, 7); if ($x && isset($months[$x])) $months[$x]['left']++;
+        }
+        $today = date('Y-m-d'); $soon = [];
+        foreach ($active as $u) {
+            foreach (['dateOfBirth' => 'Birthday', 'dateOfJoining' => 'Work anniversary'] as $k => $what) {
+                if (!$u[$k]) continue;
+                $md = substr($u[$k], 5, 5); $next = date('Y') . '-' . $md; if ($next < $today) $next = (date('Y') + 1) . '-' . $md;
+                $days = (int) ((strtotime($next) - strtotime($today)) / 86400);
+                if ($days <= 30 && !($k === 'dateOfJoining' && substr($u[$k], 0, 4) === date('Y'))) $soon[] = ['name' => $u['name'], 'what' => $what, 'date' => $next, 'days' => $days, 'years' => $k === 'dateOfJoining' ? (int) substr($next, 0, 4) - (int) substr($u[$k], 0, 4) : null];
+            }
+        }
+        usort($soon, fn($a, $b) => $a['days'] <=> $b['days']);
+        $exits = array_merge($deact, $deleted);
+        usort($exits, fn($a, $b) => strcmp((string) $b['exitAt'], (string) $a['exitAt']));
+        $docs = 0; $docTotal = count(HrController::DOC_TYPES);
+        try { $r = db()->query("SELECT u.id, COUNT(f.id) n FROM `User` u LEFT JOIN `EmployeeFile` f ON f.userId=u.id WHERE u.isActive=1 AND u.deletedAt IS NULL GROUP BY u.id")->fetchAll(); foreach ($r as $x) if ((int) $x['n'] < $docTotal) $docs++; } catch (Throwable $e) {}
+        sendSuccess([
+            'totals' => ['active' => count($active), 'deactivated' => count($deact), 'deleted' => count($deleted), 'locked' => count(array_filter($active, fn($u) => (int) $u['isLocked'] === 1)),
+                'joinedThisYear' => count(array_filter($all, fn($u) => substr((string) ($u['dateOfJoining'] ?: $u['createdAt']), 0, 4) === date('Y'))),
+                'missingDocs' => $docs, 'neverLoggedIn' => count(array_filter($active, fn($u) => !$u['lastLoginAt']))],
+            'byRole' => $count($active, 'role'), 'byDepartment' => $count($active, 'department'), 'byCompany' => $count($active, 'company', 'TMS / APJ not set'),
+            'byType' => $count($active, 'employmentType'), 'months' => array_values($months), 'soon' => array_slice($soon, 0, 12),
+            'exits' => array_map(fn($u) => ['id' => $u['id'], 'name' => $u['name'], 'code' => $u['exitCode'] ?: ($u['deletedAt'] ? 'deleted' : 'deactivated'), 'kind' => $u['deletedAt'] ? 'DEL' : 'DAU',
+                'was' => trim(($u['originalEmployeeCode'] ?: '') . ' · ' . ($u['originalEmail'] ?: $u['email']), ' ·'), 'at' => $u['exitAt'] ?: $u['deletedAt'], 'role' => $u['role']], array_slice($exits, 0, 15)),
+        ]);
     }
 
     // GET /api/users/export

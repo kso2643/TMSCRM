@@ -116,7 +116,6 @@
     { label: 'Location history', href: '/admin/location-history/', icon: 'nav', roles: ['SUPER_ADMIN','ADMIN','MANAGER'] },
     { label: 'Engineer performance', href: '/engineer-performance/', icon: 'chart', roles: ['SUPER_ADMIN','ADMIN','MANAGER'] },
     { label: 'Users',         href: '/admin/users/',         icon: 'users',    roles: ADMIN_ROLES },
-    { label: 'HR',            href: '/hr/',                  icon: 'idcard',   roles: ADMIN_ROLES },
     { label: 'Payroll',       href: '/payroll/',              icon: 'file',    roles: ADMIN_ROLES },
     { label: 'Accounts',      href: '/accounts/',            icon: 'calc',     roles: ['SUPER_ADMIN','ADMIN','ACCOUNTS'] },
     { label: 'Vendors',       href: '/vendors/',             icon: 'truck',    roles: ['SUPER_ADMIN','ADMIN','MANAGER','ACCOUNTS'] },

@@ -344,7 +344,7 @@ details.fmt ul{margin:6px 0 0 18px}
 :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 html { scroll-padding-top: env(safe-area-inset-top, 0px); }
 </style>
-<link rel="stylesheet" href="/motion.css?v=20261208b"/></head>
+<link rel="stylesheet" href="/motion.css?v=20261210a"/></head>
 <body>
 <div id="toasts" aria-live="polite"></div>
 
@@ -548,6 +548,17 @@ html { scroll-padding-top: env(safe-area-inset-top, 0px); }
       <div class="panel">
         <div class="panel-head"><h2>Cost comparison charts</h2><span class="hint" id="cmp-chart-hint">Cost per component ( CPC ) = insert price &divide; total tool life per insert</span></div>
         <div class="panel-body"><div id="cmp-charts" class="cmp-charts-live"></div></div>
+      </div>
+      <div class="panel" id="cmp-pdf-layout">
+        <div class="panel-head"><h2>PDF report layout</h2><span class="hint">Page 1: comparison table + CPC graph (moves to page 2 if the table fills page 1) &middot; Page 2: cost savings summary + the graphs</span></div>
+        <div class="panel-body">
+          <div class="grid g5">
+            <div class="field"><label for="c-pdfFont">Text size in the PDF</label><select id="c-pdfFont" data-cf="pdfFont"><option value="auto">Auto &ndash; biggest that keeps 2 pages</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="16">16</option></select></div>
+            <div class="field"><label for="c-pdfChartSize">Graph size</label><select id="c-pdfChartSize" data-cf="pdfChartSize"><option value="medium">Medium</option><option value="large">Large</option><option value="full">Full page width</option></select></div>
+            <div class="field"><label for="c-pdfChartAlign">Graph position</label><select id="c-pdfChartAlign" data-cf="pdfChartAlign"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select></div>
+          </div>
+          <p class="hint" style="margin:8px 0 0">Text sizes 10&ndash;16 are easier to read, but a long table then runs onto an extra page. Blank rows are left out of the PDF.</p>
+        </div>
       </div>
       <div class="panel">
         <div class="panel-head"><h2>Cost savings summary</h2><span class="hint">Tool cost, down time, cycle time, total savings and best tool</span></div>
@@ -1467,6 +1478,7 @@ function newCmpReport() {
     trialDate: todayISO(), customer: '', engineer: '', distributor: S.settings.company,
     industry: '', workpiece: '', matGrade: '', dia: '', machineType: '', op: 'turning', opDesc: '',
     photos: [], remarks: '', production: '', opCost: '400', changeMin: '10',
+    pdfFont: 'auto', pdfChartSize: 'large', pdfChartAlign: 'center',
     tools: [newCmpTool(), newCmpTool()]
   };
 }
@@ -1488,6 +1500,9 @@ function migrateCmpReport(r) {
   if (!Array.isArray(out.photos)) out.photos = [];
   out.photos = out.photos.slice(0, MAX_CMP_PHOTOS).map(p => Object.assign({ data: '', caption: '' }, p || {}));
   if (!OPS_BY_ID[out.op]) out.op = 'turning';
+  if (['auto', '10', '11', '12', '13', '14', '16'].indexOf(String(out.pdfFont)) === -1) out.pdfFont = 'auto';
+  if (['medium', 'large', 'full'].indexOf(out.pdfChartSize) === -1) out.pdfChartSize = 'large';
+  if (['left', 'center', 'right'].indexOf(out.pdfChartAlign) === -1) out.pdfChartAlign = 'center';
   out.tools = (Array.isArray(r && r.tools) && r.tools.length ? r.tools : [newCmpTool(), newCmpTool()]).slice(0, MAX_CMP_TOOLS).map(mergeCmpTool);
   while (out.tools.length < 2) out.tools.push(newCmpTool());
   return out;
@@ -1684,10 +1699,19 @@ function renderCmpSummary() {
   const sd = cmpSummaryData(facts, R.tools.map((t, i) => t.label || ('Tool ' + (i + 1))), S.settings.currency);
   box.innerHTML = sd.has ? cmpSummaryHTML(sd, cmpSummaryChartUrl(sd)) : '<div class="hint">Enter cycle time per part, machine cost / hour and ' + (CMPT && CMPT.hole ? 'tool' : 'insert') + ' change time to see the summary.</div>';
 }
-function drawCmpSummaryPage(ctx, sd, R) {
+/* v11.68: PDF layout choices of the comparison report (text size, graph size and position) */
+function cmpChartX(ctx, align, cw) { return align === 'left' ? ctx.MX : align === 'right' ? ctx.PW - ctx.MX - cw : (ctx.PW - cw) / 2; }
+function cmpPdfLayout(R, ctx) {
+  const W = ctx.PW - 2 * ctx.MX;
+  const cw = R.pdfChartSize === 'full' ? W : R.pdfChartSize === 'medium' ? 112 : 150;
+  const ch = cw / 2;
+  return { font: R.pdfFont && R.pdfFont !== 'auto' ? String(R.pdfFont) : 'auto', cw: cw, ch: ch, align: R.pdfChartAlign || 'center', x: cmpChartX(ctx, R.pdfChartAlign || 'center', cw) };
+}
+function drawCmpSummaryPage(ctx, sd, R, L, noChart, startY) {
   const doc = ctx.doc, MX = ctx.MX, W = ctx.PW - 2 * MX, n = sd.titles.length, cur = pdfSafe(sd.cur);
-  doc.addPage();
-  let y = drawBand(ctx, ctx.MY, true, [R.customer, R.workpiece].filter(Boolean).join(' - ') + ' - Cost savings summary') + 8;
+  let y;
+  if (startY != null) y = startY;   /* page 2 already begun (the table ran on): carry on there */
+  else { doc.addPage(); y = drawBand(ctx, ctx.MY, true, [R.customer, R.workpiece].filter(Boolean).join(' - ') + ' - Cost savings summary') + 8; }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15); pText(doc, [19, 35, 47]); doc.text('COST SAVINGS SUMMARY', MX, y + 4); y += 10;
   const labW = 62, colW = (W - labW) / n; pDraw(doc, PDF_GRID); doc.setLineWidth(0.2);
   pFill(doc, [30, 58, 80]); doc.rect(MX, y, W, 11, 'F'); pText(doc, [255, 255, 255]); doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
@@ -1721,10 +1745,15 @@ function drawCmpSummaryPage(ctx, sd, R) {
     const bh = 20; pFill(doc, [23, 112, 63]); doc.rect(MX, y, W, bh, 'F'); pText(doc, [255, 255, 255]);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(pdfSafe('BEST: ' + sd.bestTitle), MX + 4, y + bh / 2 + 1.6, { maxWidth: 62 });
     const blocks = [[cur + ' ' + fmtAbs(sd.saveTotal), 'SAVED PER YEAR'], [cur + ' ' + fmtAbs(sd.saveMonth), 'SAVED PER MONTH']]; if (sd.fewerInserts > 0) blocks.push([fmtMoney(sd.fewerInserts), (CMPT || cmpTerms({ op: '' })).fewer.toUpperCase().replace(' PER ', ' / ')]); if (sd.savePct !== null) blocks.push([fmtAbsPct(sd.savePct / 100), 'COST REDUCTION']);
-    blocks.forEach((b, k) => { const cx = MX + 68 + (W - 68) * (k + 0.5) / blocks.length; doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text(pdfSafe(b[0]), cx, y + 9, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.6); doc.text(b[1], cx, y + 14.4, { align: 'center' }); });
+    blocks.forEach((b, k) => { const cx = MX + 68 + (W - 68) * (k + 0.5) / blocks.length; doc.setFont('helvetica', 'bold'); doc.setFontSize(blocks.length > 3 ? 10.5 : 13); doc.text(pdfSafe(b[0]), cx, y + 9, { align: 'center', maxWidth: (W - 68) / blocks.length - 2 }); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.6); doc.text(b[1], cx, y + 14.4, { align: 'center' }); });
     y += bh + 8;
   }
-  const cw = W, ch = W * 340 / 760; doc.addImage(cmpSummaryChartUrl(sd), 'PNG', MX, y, cw, ch); y += ch + 4;
+  /* the cost-per-year graph: the chosen size and position (whole width before), never off the page */
+  if (noChart) return y;
+  let cw = L ? L.cw : W, ch = cw * 340 / 760; const room = ctx.PH - ctx.MY - 8 - y;
+  if (ch > room) { ch = Math.max(40, room); cw = ch * 760 / 340; }
+  doc.addImage(cmpSummaryChartUrl(sd), 'PNG', L ? cmpChartX(ctx, L.align, cw) : MX, y, cw, ch); y += ch + 5;
+  return y;
 }
 function cmpSpeedRule(t) {
   if (t.src.vc === 'calc') return 'vc<-rpm';
@@ -2651,7 +2680,7 @@ function drawInfo(ctx, y) {
   }
   return y;
 }
-function planMatrix(ctx, idxs, fs, labW, colW) {
+function planMatrix(ctx, idxs, fs, labW, colW, skipEmpty) {
   const doc = ctx.doc, M = ctx.M; const padX = 1.8, padY = ctx.padY || 0.55, lineH = fs * 0.3528 * 1.18;
   const items = []; let total = 0;
   const heads = idxs.map(i => {
@@ -2662,7 +2691,8 @@ function planMatrix(ctx, idxs, fs, labW, colW) {
   const hh = (fs + 0.6) * 0.3528 * 1.2 + Math.max.apply(null, heads.map(h => h.sub.length)) * ((fs - 0.7) * 0.3528 * 1.15) + 2 * padY + 0.3;
   items.push({ type: 'head', h: hh, heads: heads });
   M.groups.forEach(g => {
-    const visible = g.rows.filter(r => idxs.some(i => r.cells[i].k !== 'na'));   /* rows no tool on this page needs are left out */
+    let visible = g.rows.filter(r => idxs.some(i => r.cells[i].k !== 'na'));   /* rows no tool on this page needs are left out */
+    if (skipEmpty) visible = visible.filter(r => idxs.some(i => r.cells[i].k !== 'na' && !/^[\s\-–—]*$/.test(String(r.cells[i].t == null ? '' : r.cells[i].t))));   /* v11.68: blank rows are not printed */
     if (!visible.length) return;
     items.push({ type: 'group', h: lineH + 2 * padY - 0.2, title: g.title });
     visible.forEach(r => {
@@ -2859,56 +2889,99 @@ async function buildCmpPdfBlob(R) {
     y += photoH + capH + 3;
   }
   y += 1;
-  const labW = 40; const colW = (W - labW) / n;
-  const chartH = 52, bannerH = 15, warnH = 10;
-  const remH = M0.remarks ? measureRemarks(ctx, W) : 0;
-  const hasChart = M0.facts.some(f => f.cpc !== null || f.costEdge !== null);
+  /* v11.68: bigger text (pick 10-16 or Auto = the biggest that fits page 1 with the CPC graph);
+     page 1 = details + comparison table + CPC graph; page 2 = cost savings summary + the other graphs */
+  const L = cmpPdfLayout(R, ctx);
+  const cpcImg = cmpChartUrls(R, M0.facts, { w: 520, h: 260 }).find(c => c.key === 'cpc');
   const hasBanner = M0.winner !== -1 && M0.facts[M0.winner].pct !== null;
-  const reserve = (hasChart ? chartH : 0) + (hasBanner ? bannerH + 3 : 0) + warnH + (remH ? remH + 2 : 0) + 6;
-  const sigTop = ctx.PH - ctx.MY - reserve;
+  const bannerH = 18, remH0 = M0.remarks ? measureRemarks(ctx, W) : 0;
+  const bottom = ctx.PH - ctx.MY - 10;
+  const tail = (hasBanner ? bannerH + 3 : 0) + (remH0 ? remH0 + 2 : 0) + 4;   /* banner + remarks under the table */
+  const minCh = Math.min(L.ch, 50);   /* the CPC graph may shrink to this to stay on page 1 */
+  const cpcRoom = tableEnd => bottom - tableEnd - tail - 4;
   const idxs = []; for (let i = 0; i < n; i++) idxs.push(i);
-  let plan = null;
-  for (let fs = 7.4; fs >= 6.6 - 1e-9; fs -= 0.2) { const p = planMatrix(ctx, idxs, fs, labW, colW); if (y + p.total <= sigTop) { plan = p; break; } }
-  let paged = false;
-  if (!plan) { plan = planMatrix(ctx, idxs, 6.8, labW, colW); paged = true; }
-  const head = plan.items[0]; const totalW = labW + colW * n; const breakBottom = ctx.PH - ctx.MY - 18;
+  const sizes = L.font === 'auto' ? [16, 15, 14, 13, 12, 11.5, 11, 10.5, 10, 9.5, 9, 8.5, 8] : [Number(L.font)];
+  const planAt = fs => { const lw = Math.min(64, 40 + Math.max(0, fs - 8) * 3); ctx.padY = Math.max(0.9, fs * 0.12); return { fs: fs, labW: lw, colW: (W - lw) / n, p: planMatrix(ctx, idxs, fs, lw, (W - lw) / n, true) }; };
+  /* Auto: the biggest text with table + CPC graph on page 1; if no size manages that, the biggest text
+     with the table alone on page 1 (the CPC graph then leads page 2); else 8 pt and the table runs on */
+  let pick = null;
+  if (L.font !== 'auto') pick = planAt(sizes[0]);
+  else {
+    if (cpcImg) for (const fs of sizes) { const t = planAt(fs); if (cpcRoom(y + t.p.total) >= minCh) { pick = t; break; } }
+    if (!pick) for (const fs of sizes) { const t = planAt(fs); if (y + t.p.total + tail <= bottom) { pick = t; break; } }
+    if (!pick) for (const fs of [8, 7.5, 7]) { const t = planAt(fs); if (y + t.p.total <= bottom) { pick = t; break; } }   /* banner / remarks then open page 2 */
+    if (!pick) pick = planAt(8);
+  }
+  ctx.padY = Math.max(0.9, pick.fs * 0.12); ctx.cmpFont = pick.fs;
+  const plan = pick.p, labW = pick.labW, colW = pick.colW;
+  const head = plan.items[0]; const totalW = labW + colW * n;
   plan.items.forEach(it => {
     if (it.type === 'head') { drawHeadRow(ctx, it, y, plan, labW, colW); y += it.h; return; }
-    if (paged && y + it.h > breakBottom) {
+    if (y + it.h > bottom) {
       doc.addPage(); y = drawBand(ctx, ctx.MY, true, [R.customer, R.workpiece].filter(Boolean).join(' - ') + ' (continued)') + 2;
       drawHeadRow(ctx, head, y, plan, labW, colW); y += head.h;
     }
     if (it.type === 'group') drawGroupRow(ctx, it, y, plan, totalW); else drawDataRow(ctx, it, y, plan, labW, colW);
     y += it.h;
   });
-  y += 3;
-  if (hasChart) {
-    const cgW = 400, cgH = 210;
-    const imgs = cmpChartUrls(R, M0.facts, { w: cgW, h: cgH });
-    const cw = imgs.length > 1 ? 94 : 118, ch = cw * cgH / cgW, gapC = 4;
-    if (y + ch > breakBottom && paged) { doc.addPage(); y = drawBand(ctx, ctx.MY, true, [R.customer, R.workpiece].filter(Boolean).join(' - ') + ' (continued)') + 4; }
-    const x0 = ctx.PW / 2 - (cw * imgs.length + gapC * (imgs.length - 1)) / 2;
-    imgs.forEach((c, k) => doc.addImage(c.url, 'PNG', x0 + k * (cw + gapC), y, cw, ch));
-    y += ch + 3;
+  y += 4;
+  /* the CPC graph goes under the table when it fits there (shrunk to no less than 50 mm high) */
+  let cpcLater = false;
+  if (cpcImg) {
+    const room = cpcRoom(y);
+    if (room >= minCh) { const ch = Math.min(L.ch, room), cw = ch * 2; doc.addImage(cpcImg.url, 'PNG', cmpChartX(ctx, L.align, cw), y, cw, ch); y += ch + 4; }
+    else cpcLater = true;
   }
   if (hasBanner) {
+    if (y + bannerH > bottom) { doc.addPage(); y = drawBand(ctx, ctx.MY, true, [R.customer, R.workpiece].filter(Boolean).join(' - ')) + 4; }
     const f = M0.facts[M0.winner];
     pFill(doc, [216, 38, 43]); doc.rect(ctx.MX, y, W, bannerH, 'F'); pText(doc, [255, 255, 255]);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(pdfSafe('Cost reduction by ' + M.tools[M0.winner].title), ctx.MX + 4, y + bannerH / 2 + 1.6);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text(pdfSafe('Cost reduction by ' + M.tools[M0.winner].title), ctx.MX + 4, y + bannerH / 2 + 1.8, { maxWidth: W - 90 });
     const block = (cx, big, small) => {
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(12.5); doc.text(big, cx, y + 6.6, { align: 'center' });
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(6.2); doc.text(small, cx, y + 11.4, { align: 'center' });
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text(big, cx, y + 8, { align: 'center' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.text(small, cx, y + 14, { align: 'center' });
     };
-    block(ctx.MX + W - 56, f.savedComp === null ? '\u2013' : pdfSafe(M.currency + fmtAbs(f.savedComp)), 'CPC REDUCTION');
-    block(ctx.MX + W - 17, fmtAbsPct(f.pct / 100), 'TOTAL COST REDUCTION');
+    block(ctx.MX + W - 62, f.savedComp === null ? '–' : pdfSafe(M.currency + fmtAbs(f.savedComp)), 'CPC REDUCTION');
+    block(ctx.MX + W - 20, fmtAbsPct(f.pct / 100), 'TOTAL COST REDUCTION');
     y += bannerH + 3;
   }
-  if (M0.remarks) { y = drawRemarks(ctx, y, W) + 2; }
-  pFill(doc, [216, 38, 43]); doc.rect(ctx.MX, y, W, warnH, 'F'); pText(doc, [255, 255, 255]);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8);
-  const warnLines = doc.splitTextToSize('Please enter data only in the white cells. Light blue cells calculate automatically \u2013 do not type into them.', W - 6);
-  warnLines.forEach((l, i) => doc.text(l, ctx.MX + 3, y + 4 + i * 3.2));
-  if (M0.summary && M0.summary.has) drawCmpSummaryPage(ctx, M0.summary, R);
+  if (M0.remarks) { if (y + remH0 > bottom) { doc.addPage(); y = drawBand(ctx, ctx.MY, true, '') + 4; } y = drawRemarks(ctx, y, W) + 2; }
+  /* page 2: cost savings summary, then its graph and the other graphs (CPC first if it did not fit
+     on page 1) - all at the chosen size and position, shrunk together so they stay on this page */
+  const L2 = cmpPdfLayout(R, ctx);
+  const charts = [];
+  if (cpcLater) charts.push({ url: cpcImg.url, a: 0.5 });
+  const hasSum = M0.summary && M0.summary.has;
+  let y2;
+  const goOn = doc.getNumberOfPages() > 1 && y < 150;
+  if (hasSum) { y2 = drawCmpSummaryPage(ctx, M0.summary, R, L2, true, goOn ? y + 4 : null); charts.push({ url: cmpSummaryChartUrl(M0.summary), a: 340 / 760 }); }
+  cmpChartUrls(R, M0.facts, { w: 520, h: 260 }).filter(c => c.key !== 'cpc').forEach(c => charts.push({ url: c.url, a: 0.5 }));
+  if (charts.length) {
+    const newGraphPage = () => { doc.addPage(); return drawBand(ctx, ctx.MY, true, [R.customer, R.workpiece].filter(Boolean).join(' - ') + ' - graphs') + 6; };
+    if (!hasSum) y2 = newGraphPage();
+    const gap = 5, maxY = ctx.PH - ctx.MY - 8, room = maxY - y2 - gap * (charts.length - 1);
+    const natural = charts.reduce((a, c) => a + L2.cw * c.a, 0);
+    const k = Math.max(0.45, Math.min(1, room / natural));
+    /* two side by side when that lets each graph be bigger than one under the other */
+    const half = (W - gap) / 2, rows = [];
+    for (let i = 0; i < charts.length; i += 2) rows.push(charts.slice(i, i + 2));
+    const gridH = rows.reduce((a, r) => a + Math.max.apply(null, r.map(c => half * c.a)), 0) + gap * (rows.length - 1);
+    const gg = gap * (rows.length - 1), kg = Math.min(1, (maxY - y2 - gg) / (gridH - gg));
+    if (charts.length > 1 && half * kg > L2.cw * k + 2) {
+      const cw = Math.min(L2.cw, half * kg);
+      rows.forEach(r => {
+        const rh = Math.max.apply(null, r.map(c => cw * c.a));
+        if (y2 + rh > maxY) y2 = newGraphPage();
+        const rowW = r.length * cw + (r.length - 1) * gap; let x = cmpChartX(ctx, L2.align, rowW);
+        r.forEach(c => { doc.addImage(c.url, 'PNG', x, y2, cw, cw * c.a); x += cw + gap; });
+        y2 += rh + gap;
+      });
+    } else charts.forEach(c => {
+      const cw = L2.cw * k, ch = cw * c.a;
+      if (y2 + ch > maxY) y2 = newGraphPage();
+      doc.addImage(c.url, 'PNG', cmpChartX(ctx, L2.align, cw), y2, cw, ch); y2 += ch + gap;
+    });
+  }
   const total = doc.getNumberOfPages();
   for (let p = 1; p <= total; p++) {
     doc.setPage(p); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); pText(doc, [120, 130, 138]);

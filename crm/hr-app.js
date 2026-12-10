@@ -154,13 +154,9 @@
 
     root.appendChild(el('div', { class: 'space-y-5' }, [
       el('div', { class: 'flex items-center justify-between gap-3 flex-wrap' }, [
-        el('h1', { class: 'page-title', text: 'HR' }),
+        el('h2', { class: 'section-title', text: 'HR details' }),   // v11.68: a tab of the Users page
         el('div', { class: 'flex gap-2 flex-wrap' }, [
-          el('button', { class: 'btn-primary', type: 'button', 'data-new-emp': '1', text: '+ New employee', onclick: function () { openNewEmployee(); } }),
-          el('a', {
-            class: 'btn-secondary', href: '/admin/users/',
-            text: 'Manage accounts →'
-          })
+          el('button', { class: 'btn-primary', type: 'button', 'data-new-emp': '1', text: '+ Add user', onclick: function () { openNewEmployee(); } })
         ])
       ]),
       stats, filters, body
@@ -593,7 +589,7 @@
       var err = el('div', { class: 'hidden rounded-lg bg-red-50 text-red-700 text-sm px-3 py-2 mt-3', 'data-new-err': '1' });
       form.appendChild(el('div', { class: 'flex items-start justify-between gap-3 mb-3' }, [
         el('div', {}, [
-          el('h2', { class: 'section-title mb-0', text: 'New employee' }),
+          el('h2', { class: 'section-title mb-0', text: 'Add user — every HR detail and document' }),
           el('p', { class: 'text-xs text-muted mt-0.5', text: 'Fields marked * and all 7 documents are required. The login is created when you save.' })
         ]),
         el('button', { type: 'button', class: 'p-1 rounded text-slate-400 hover:text-slate-600', text: '✕', onclick: closeDrawer })

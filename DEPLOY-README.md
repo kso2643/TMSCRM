@@ -1,3 +1,44 @@
+# Update — 10 Dec: Users + HR in one page (DAU / DEL codes, e-mail reuse, dashboard) and a bigger trial comparison PDF
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Four new columns on User (originalEmail, originalEmployeeCode, exitCode, exitAt) are added by themselves.
+
+## 1. Users page (Users and HR are now one page)
+- **Admin → Users** now has three tabs: **📊 Dashboard**, **👥 Users** and **🗂 HR details**.
+- The separate **HR** menu item is gone. Old `/hr/` links open the HR details tab.
+- **+ Add user** opens the full HR form. The user is only created when **every HR detail and all 7 documents** are filled in (Aadhaar, PAN, bank passbook, photo, 10th, 12th, degree).
+  - The old quick "name + e-mail + password" form is switched off.
+- **Deactivate:**
+  - The employee code becomes **DAU-1001**, then DAU-1002, and so on.
+  - The e-mail changes to e.g. `name-dau-1001@tms.com`.
+  - The person can't log in, and **their e-mail is free for a new person**.
+- **Delete:**
+  - The code becomes **DEL-1001** and the e-mail is freed the same way.
+  - Their quotations, meetings, attendance and payroll keep their name.
+  - Deleted users are listed under **Deleted (DEL)**.
+- **Numbers are never reused.** Every DAU / DEL number is new. The old employee code (e.g. TMS-001) stays reserved and is never given to a new joiner.
+- **Reactivate / Restore** gives back the old e-mail and old code.
+  - If a new person already has that e-mail, the CRM asks you for a different e-mail.
+- **Dashboard:**
+  - Counts: active, deactivated, deleted, joined this year, documents missing, never logged in. Click a count to see those users.
+  - A joined-and-left chart for the last 12 months.
+  - Users by role, department, company and employment type.
+  - Birthdays and work anniversaries in the next 30 days.
+  - The list of DAU / DEL exits.
+
+## 2. Trial comparison PDF
+- The comparison screen has a new **PDF report layout** box:
+  - **Text size:** Auto, or 10 / 11 / 12 / 13 / 14 / 16.
+  - **Graph size:** Medium, Large or Full width.
+  - **Graph position:** Left, Centre or Right.
+- **Auto** picks the biggest text that keeps the report on **2 pages**. Rows left blank are no longer printed.
+- **Page 1:** details, comparison table, the **CPC graph** (when there is room under the table), and the red cost-reduction banner.
+- **Page 2:** cost savings summary and the graphs: the cost-per-year graph, inserts used, and the CPC graph if it did not fit on page 1. Graphs sit side by side when that makes them bigger.
+- **Limits of bigger text:**
+  - With a long table, Auto stays around 8–9 pt. That is still bigger than before (about 7 pt).
+  - Choosing 12–16 makes the text much bigger, but a long table then runs onto a third page.
+
+---
+
 # Update — 8 Dec (second): Excel upload for Orders and Quotations
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. One new column (CustomerOrder.importedAt) is added by itself.

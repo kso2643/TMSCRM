@@ -13,7 +13,7 @@
   // page → [upload key, where the buttons go (function returning [element, 'after' | 'append'])]
   function h1(text) { return function () { var h = Array.prototype.filter.call(document.querySelectorAll('h1'), function (x) { return x.offsetParent !== null && !x.closest('.bi-modal') && (!text || x.textContent.trim() === text); })[0]; return h ? [h, 'after'] : null; }; }
   var PAGES = {
-    '/vendors/': [['vendors', h1()]], '/customers/': [['customers', h1()]], '/hr/': [['hr', h1()]], '/appointments/': [['appointments', h1()]], '/accounts/': [['accounts', h1()]],
+    '/vendors/': [['vendors', h1()]], '/customers/': [['customers', h1()]], '/hr/': [['hr', h1()]], '/admin/users/': [['hr', h1('Users')]], '/appointments/': [['appointments', h1()]], '/accounts/': [['accounts', h1()]],
     '/tasks/': [['tasks', h1('Tasks')]], '/md-desk/': [['tasks', h1('Tasks')]],
     '/orders/supplied/': [['supplied', h1('Supplied master')]], '/meetings/': [['meetings', h1()]],   // v11.66
     '/orders/': [['orders', h1('Orders')]],   // v11.67: one row per item, grouped into orders

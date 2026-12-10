@@ -100,7 +100,7 @@
     if (!users.length) { body.appendChild(el('div', { class: 'us-empty', text: F.status === 'removed' ? 'No removed users.' : 'No users match.' })); return; }
     var tb = el('tbody', {}, users.map(function (u) {
       var R = ROLES[u.role] || [u.role, '#64748b'], self = u.id === me0.id, ok = canTouch(u);
-      var st = F.status === 'removed' ? ['Removed', '#64748b'] : !u.isActive ? ['Deactivated', '#64748b'] : u.isLocked ? ['Locked', '#dc2626'] : ['Active', '#16a34a'];
+      var st = F.status === 'removed' ? ['Deleted', '#64748b'] : !u.isActive ? ['Deactivated', '#64748b'] : u.isLocked ? ['Locked', '#dc2626'] : ['Active', '#16a34a'];
       var acts = el('div', { class: 'us-acts' });
       function b(txt, cls, fn, title) { acts.appendChild(el('button', { type: 'button', class: 'us-btn sm ' + (cls || ''), 'data-act': txt.toLowerCase().replace(/[^a-z]+/g, '-'), title: title || null, text: txt, onclick: fn })); }
       if (ok) {
@@ -110,14 +110,15 @@
           if (isSuper && u.role !== 'SUPER_ADMIN') b('Page access', '', function () { pageAccess(u); }, 'Which pages this user can see, edit or delete on');
           if (!self && u.isActive) b(u.isLocked ? 'Unlock' : 'Lock', '', function () { act('PATCH', '/users/' + u.id + '/toggle-lock'); });
           if (!self) b(u.isActive ? 'Deactivate' : 'Reactivate', u.isActive ? '' : 'grn', function () {
-            if (u.isActive) { if (confirm('Deactivate ' + u.name + '? They will not be able to log in until reactivated.')) act('DELETE', '/users/' + u.id); }
-            else act('PATCH', '/users/' + u.id + '/reactivate');
+            if (u.isActive) { if (confirm('Deactivate ' + u.name + '?\n\nThey can no longer log in. Their employee code becomes DAU-… and their e-mail ' + u.email + ' is freed, so it can be given to a new person. Reactivate brings both back.')) act('DELETE', '/users/' + u.id); }
+            else reactivate(u);
           });
           if (!self) b('Delete', 'red', function () { del(u); });
-        } else b('Restore', 'grn', function () { act('PATCH', '/users/' + u.id + '/reactivate'); });
+        } else b('Restore', 'grn', function () { reactivate(u); });
       } else acts.appendChild(el('span', { style: 'font-size:.75rem;color:#64748b', text: 'Super Admin only' }));
       return el('tr', { 'data-user': u.id, class: u.isActive ? '' : 'off' }, [
-        el('td', {}, [el('div', { class: 'us-nm' }, [el('span', { class: 'us-av', text: (u.name || '?').trim().charAt(0).toUpperCase() }), el('div', {}, [el('b', { text: u.name + (self ? ' (you)' : '') }), el('small', { text: u.email })])])]),
+        el('td', {}, [el('div', { class: 'us-nm' }, [el('span', { class: 'us-av', text: (u.name || '?').trim().charAt(0).toUpperCase() }), el('div', {}, [el('b', { text: u.name + (self ? ' (you)' : '') }), el('small', { text: u.email }),
+          u.exitCode ? el('small', { style: 'display:block;color:#b45309', 'data-exit-code': u.exitCode, text: u.exitCode + ' · was ' + [u.originalEmployeeCode, u.originalEmail].filter(Boolean).join(' · ') }) : (u.employeeCode ? el('small', { style: 'display:block', text: u.employeeCode }) : null)])])]),
         el('td', {}, [el('span', { class: 'us-badge', style: '--c:' + R[1], text: R[0] })]),
         el('td', { text: [u.department, u.designation].filter(Boolean).join(' · ') || '—' }),
         el('td', { text: u.phone || '—' }),
@@ -131,8 +132,15 @@
     body.appendChild(el('div', { style: 'font-size:.78rem;color:#64748b;margin-top:.6rem', text: users.length + ' user' + (users.length === 1 ? '' : 's') }));
   }
   function act(m, path) { api(m, path).then(function (j) { toast(j.message || 'Done'); load(); }).catch(function (e) { toast(e.message, 'err'); }); }
+  // v11.68: reactivating gives back the original e-mail; if a new person has it now, ask for another one
+  function reactivate(u, email) {
+    api('PATCH', '/users/' + u.id + '/reactivate', email ? { email: email } : null).then(function (j) { toast(j.message || 'Done'); load(); }).catch(function (e) {
+      if (/is now used by|valid e-mail/.test(e.message)) { var n = prompt(e.message + '\n\nNew e-mail for ' + u.name + ':', ''); if (n) reactivate(u, n.trim()); }
+      else toast(e.message, 'err');
+    });
+  }
   function del(u) {
-    if (!confirm('Delete ' + u.name + ' (' + u.email + ') permanently?\n\nIf they already have quotations, meetings, attendance or other records, the account is removed instead: it can no longer log in and is hidden here, but those records keep their name.')) return;
+    if (!confirm('Delete ' + u.name + ' (' + u.email + ')?\n\nThe account is closed for good: the employee code becomes DEL-… and the e-mail is freed for a new person. Their quotations, meetings, attendance and payroll keep their name. (Shown under “Deleted”; Restore is still possible.)')) return;
     api('DELETE', '/users/' + u.id + '?permanent=1').then(function (j) { toast(j.message); load(); }).catch(function (e) { toast(e.message, 'err'); });
   }
   function modal(title) {
@@ -229,10 +237,10 @@
     if (['SUPER_ADMIN', 'ADMIN'].indexOf(role) === -1) { content.appendChild(el('div', { class: 'us-empty', text: 'Only Admins can manage users.' })); return; }
     var wrap = el('div', { class: 'us-wrap' });
     wrap.appendChild(el('div', { class: 'us-head' }, [el('div', {}, [el('h1', { text: 'Users' }), el('p', { text: 'Add people, change their name, email or role, reset passwords, and deactivate or delete accounts.' })]),
-      el('button', { type: 'button', class: 'us-btn pri', id: 'us-add', text: '+ Add user', onclick: function () { form(null); } })]));
-    var q = el('input', { type: 'search', id: 'us-search', placeholder: 'Search name, email or department…' });
+      el('button', { type: 'button', class: 'us-btn pri', id: 'us-add', text: '+ Add user', title: 'A new user needs every HR detail and document', onclick: function () { if (window.UsersHub) window.UsersHub.newUser(); else location.href = '/admin/users/#new'; } })]));
+    var q = el('input', { type: 'search', id: 'us-search', placeholder: 'Search name, e-mail, department or code (TMS-024, DAU-1001)…' });
     var rs = el('select', { id: 'us-role' }, [el('option', { value: '', text: 'All roles' })].concat(Object.keys(ROLES).map(function (r) { return el('option', { value: r, text: ROLES[r][0] }); })));
-    var ss = el('select', { id: 'us-status' }, [['active', 'Active'], ['inactive', 'Deactivated'], ['all', 'Active + deactivated'], ['removed', 'Removed']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var ss = el('select', { id: 'us-status' }, [['active', 'Active'], ['inactive', 'Deactivated (DAU)'], ['all', 'Active + deactivated'], ['removed', 'Deleted (DEL)']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
     var t; q.oninput = function () { clearTimeout(t); t = setTimeout(function () { F.q = q.value.trim(); load(); }, 250); };
     rs.onchange = function () { F.role = rs.value; load(); };
     ss.onchange = function () { F.status = ss.value; load(); };

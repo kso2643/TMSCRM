@@ -248,6 +248,7 @@ try {
         $ctrl = new UserController();
         match (true) {
             $method === 'GET'   && $c1 === 'export'             => $ctrl->export(),
+            $method === 'GET'   && $c1 === 'dashboard'          => $ctrl->dashboard(),
             $method === 'GET'   && $c1 === ''                   => $ctrl->index(),
             $method === 'POST'  && $c1 === ''                   => $ctrl->create(),
             $method === 'GET'   && $c1 !== '' && $c2 === ''     => $ctrl->show($c1),

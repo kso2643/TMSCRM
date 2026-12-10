@@ -61,8 +61,9 @@ class HrController
     /** Next free code for a prefix: the highest number in use + 1, three digits (TMS-024). */
     public static function nextCode(string $prefix): string
     {
-        $s = db()->prepare("SELECT employeeCode FROM `User` WHERE employeeCode LIKE ?");
-        $s->execute([$prefix . '%']);
+        // v11.68: codes of deactivated / deleted people (kept as originalEmployeeCode) are never given again
+        try { $s = db()->prepare("SELECT employeeCode FROM `User` WHERE employeeCode LIKE ? UNION SELECT originalEmployeeCode FROM `User` WHERE originalEmployeeCode LIKE ?"); $s->execute([$prefix . '%', $prefix . '%']); }
+        catch (PDOException $e) { $s = db()->prepare("SELECT employeeCode FROM `User` WHERE employeeCode LIKE ?"); $s->execute([$prefix . '%']); }
         $max = 0;
         foreach ($s->fetchAll(PDO::FETCH_COLUMN) as $c) {
             if (preg_match('/^' . preg_quote($prefix, '/') . '[-\s]?0*(\d+)$/i', trim((string) $c), $m)) $max = max($max, (int) $m[1]);
@@ -128,7 +129,8 @@ class HrController
         $prefix = self::prefix();
         $code = strtoupper(trim((string) ($b['employeeCode'] ?? '')));
         if ($code !== '') {
-            $s = db()->prepare('SELECT id FROM `User` WHERE employeeCode=? LIMIT 1'); $s->execute([$code]);
+            try { $s = db()->prepare('SELECT id FROM `User` WHERE employeeCode=? OR originalEmployeeCode=? LIMIT 1'); $s->execute([$code, $code]); }
+            catch (Throwable $e) { $s = db()->prepare('SELECT id FROM `User` WHERE employeeCode=? LIMIT 1'); $s->execute([$code]); }   // a code a past employee had is not handed out again
             if ($s->fetch()) $code = '';
         }
         if ($code === '') $code = self::nextCode($prefix);
