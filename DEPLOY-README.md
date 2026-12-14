@@ -1,3 +1,21 @@
+# Update — 14 Dec (third): Import company data — big backup files now upload
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+
+- **The problem:** importing a big backup (e.g. a 22 MB .zip) showed "Please choose a backup file (.json) to import".
+  - The server only accepts files up to its PHP upload limit (often 2 MB per file / 8 MB per request).
+  - With a bigger file, PHP silently drops the whole upload.
+- **The fix:** **Import company data…** now sends the file in small pieces (a little under the server's limit, e.g. 1.4 MB).
+  - It shows "Uploading … 45% (10.1 of 22.5 MB)". The server joins the pieces and then imports as before.
+  - Records with the same ID are updated, new tables and columns are created, and uploaded photos and documents are restored. Nothing is deleted.
+- **No hosting settings need changing.** Files up to 1 GB work.
+- **Clearer error messages:**
+  - A file bigger than the server limit sent the old way now says so instead of "choose a file".
+  - A stopped upload says to start again.
+- Unfinished pieces wait in `api/storage/backup-upload/` (blocked from the web) and are deleted after a day.
+
+---
+
 # Update — 14 Dec (second): Monthly attendance as a calendar
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains everything from the first 14 Dec update below.) One new file: `crm/attendance-calendar.js`.

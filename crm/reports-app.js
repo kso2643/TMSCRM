@@ -236,11 +236,33 @@
       file.value = '';
       if (!f) return;
       if (!confirm('Import "' + f.name + '"?\n\nEvery page gets the data from this file: records are added, records with the same ID are updated to the file’s values, missing tables are created and uploaded photos / documents are restored. Nothing that isn’t in the file is deleted.\n\nTip: export the current data first so you can go back.')) return;
-      var fd = new FormData(); fd.append('file', f);
       imp.setAttribute('disabled', ''); msg.innerHTML = '';
-      msg.appendChild(el('p', { class: 'rp-msg', text: 'Importing ' + f.name + '…' }));
-      fetch(API + '/api/backup/import', { method: 'POST', headers: { Authorization: 'Bearer ' + (token() || '') }, body: fd })
-        .then(function (r) { return r.json(); })
+      var prog = el('p', { class: 'rp-msg', id: 'rp-backup-progress', text: 'Uploading ' + f.name + '…' });
+      msg.appendChild(prog);
+      var H = { Authorization: 'Bearer ' + (token() || '') };
+      var asJson = function (r) { return r.json().catch(function () { return { success: false, message: 'The server stopped (HTTP ' + r.status + ') — try again.' }; }); };
+      /* v11.72: sent in small pieces so the host's upload limit (often 2 MB) never blocks a big backup */
+      var id = (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/g, '').slice(0, 32);
+      fetch(API + '/api/backup/limits', { headers: H }).then(asJson).then(function (lj) {
+        var size = (lj && lj.success && lj.data.chunk) || 1024 * 1024;
+        var total = Math.max(1, Math.ceil(f.size / size)), i = 0;
+        function send() {
+          if (i >= total) return Promise.resolve();
+          var fd = new FormData();
+          fd.append('uploadId', id); fd.append('index', String(i)); fd.append('total', String(total));
+          fd.append('chunk', f.slice(i * size, Math.min(f.size, (i + 1) * size)), 'part');
+          return fetch(API + '/api/backup/chunk', { method: 'POST', headers: H, body: fd }).then(asJson).then(function (cj) {
+            if (!cj.success) throw new Error(cj.message || 'Upload failed');
+            i++; prog.textContent = 'Uploading ' + f.name + ' — ' + Math.round(100 * i / total) + '% (' + (Math.min(f.size, i * size) / 1048576).toFixed(1) + ' of ' + (f.size / 1048576).toFixed(1) + ' MB)';
+            return send();
+          });
+        }
+        return send().then(function () {
+          prog.textContent = 'Uploaded. Importing the data and files… this can take a few minutes — keep this page open.';
+          var fd = new FormData(); fd.append('uploadId', id); fd.append('total', String(total));
+          return fetch(API + '/api/backup/import', { method: 'POST', headers: H, body: fd }).then(asJson);
+        });
+      })
         .then(function (j) {
           msg.innerHTML = '';
           if (!j.success) throw new Error(j.message);

@@ -178,18 +178,86 @@ class BackupController
         return $n;
     }
 
-    // POST /api/backup/import  (multipart "file")
+    /* v11.72: big backups come in pieces of ~1.5 MB, so the host's PHP upload limit
+       (often 2 MB / 8 MB) never blocks them. Pieces wait in api/storage/backup-upload/. */
+    private const MAX_BACKUP = 1024 * 1024 * 1024;   // 1 GB
+    private static function partDir(): string
+    {
+        $d = dirname(UPLOADS_PATH) . '/storage/backup-upload';
+        if (!is_dir($d)) @mkdir($d, 0750, true);
+        if (!is_file("$d/.htaccess")) @file_put_contents("$d/.htaccess", "Require all denied\nDeny from all\n");
+        // pieces left over from an upload that was stopped more than a day ago
+        foreach (glob("$d/*.part*") ?: [] as $f) if (@filemtime($f) < time() - 86400) @unlink($f);
+        return $d;
+    }
+    private static function uploadId($v): string
+    {
+        $v = (string) $v;
+        if (!preg_match('/^[a-z0-9]{16,40}$/', $v)) sendError('Bad upload id.', 400);
+        return $v;
+    }
+    private static function bytes(string $v): int
+    {
+        $v = trim($v); $n = (int) $v; $u = strtolower(substr($v, -1));
+        return $u === 'g' ? $n * 1073741824 : ($u === 'm' ? $n * 1048576 : ($u === 'k' ? $n * 1024 : $n));
+    }
+    // GET /api/backup/limits — how big one upload piece may be on this server
+    public function limits(): void
+    {
+        $auth = authenticate(); require_super_admin($auth);
+        $max = min(self::bytes((string) ini_get('upload_max_filesize')) ?: PHP_INT_MAX, self::bytes((string) ini_get('post_max_size')) ?: PHP_INT_MAX);
+        sendSuccess(['uploadMax' => ini_get('upload_max_filesize'), 'postMax' => ini_get('post_max_size'), 'chunk' => max(256 * 1024, min(4 * 1048576, (int) floor($max * 0.7)))]);
+    }
+    // POST /api/backup/chunk  multipart: uploadId, index (0-based), total, chunk
+    public function chunk(): void
+    {
+        $auth = authenticate(); require_super_admin($auth);
+        if (empty($_FILES['chunk']) || $_FILES['chunk']['error'] !== UPLOAD_ERR_OK) {
+            $code = $_FILES['chunk']['error'] ?? UPLOAD_ERR_NO_FILE;
+            sendError($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE || (empty($_FILES) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)
+                ? 'A piece of the file is bigger than the server allows (' . ini_get('upload_max_filesize') . ').' : 'A piece of the file did not arrive — try again.', 400);
+        }
+        $id = self::uploadId($_POST['uploadId'] ?? '');
+        $i = (int) ($_POST['index'] ?? -1); $total = (int) ($_POST['total'] ?? 0);
+        if ($total < 1 || $total > 5000 || $i < 0 || $i >= $total) sendError('Bad piece number.', 400);
+        $dir = self::partDir(); $file = "$dir/$id.part";
+        $have = is_file($file) ? filesize($file) : 0; clearstatcache();
+        if ($i === 0) { @unlink($file); $have = 0; @file_put_contents("$dir/$id.parts", '0'); }
+        $next = (int) @file_get_contents("$dir/$id.parts");
+        if ($i !== $next) sendError('Pieces arrived out of order — start the import again.', 409);
+        $size = (int) $_FILES['chunk']['size'];
+        if ($have + $size > self::MAX_BACKUP) { @unlink($file); sendError('The backup is bigger than 1 GB.', 400); }
+        $in = fopen($_FILES['chunk']['tmp_name'], 'rb'); $out = fopen($file, 'ab');
+        if (!$in || !$out) sendError('Could not save the piece on the server (storage folder not writable).', 500);
+        stream_copy_to_stream($in, $out); fclose($in); fclose($out);
+        file_put_contents("$dir/$id.parts", (string) ($i + 1));
+        sendSuccess(['received' => $i + 1, 'total' => $total, 'bytes' => $have + $size]);
+    }
+
+    // POST /api/backup/import  (multipart "file", or "uploadId" of a file sent in pieces)
     public function import(): void
     {
         $auth = authenticate(); require_super_admin($auth);
-        @set_time_limit(600);
-        if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
-            $code = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
-            sendError($code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE
-                ? 'The backup file is larger than the server upload limit (upload_max_filesize).'
-                : 'Please choose a backup file (.json) to import.', 400);
+        @set_time_limit(900);
+        @ini_set('memory_limit', '1024M');
+        $assembled = null;
+        if (!empty($_POST['uploadId'])) {
+            $id = self::uploadId($_POST['uploadId']); $dir = self::partDir();
+            $assembled = "$dir/$id.part";
+            if (!is_file($assembled)) sendError('The uploaded file was not found on the server — start the import again.', 400);
+            if ((int) ($_POST['total'] ?? 0) !== (int) @file_get_contents("$dir/$id.parts")) sendError('Not every piece of the file arrived — start the import again.', 400);
+            @unlink("$dir/$id.parts");
+            register_shutdown_function(fn() => @unlink($assembled));
+            $tmp = $assembled;
+        } else {
+            if (empty($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+                $code = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+                $tooBig = $code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE || (empty($_FILES) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0);
+                sendError($tooBig ? 'The backup file is bigger than the server upload limit (' . ini_get('upload_max_filesize') . ' / ' . ini_get('post_max_size') . '). Reload the page (Ctrl+Shift+R) — the new Import sends it in small pieces.'
+                    : 'Please choose a backup file (.zip or .json) to import.', 400);
+            }
+            $tmp = $_FILES['file']['tmp_name'];
         }
-        $tmp = $_FILES['file']['tmp_name'];
         $zip = null; $restoredFiles = 0;
         if (class_exists('ZipArchive') && ($zz = new ZipArchive())->open($tmp) === true) {
             $zip = $zz;

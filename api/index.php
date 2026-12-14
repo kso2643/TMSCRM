@@ -924,6 +924,8 @@ try {
             $method === 'GET'  && $c1 === 'summary' => $ctrl->summary(),
             $method === 'GET'  && $c1 === 'export'  => $ctrl->export(),
             $method === 'POST' && $c1 === 'import'  => $ctrl->import(),
+            $method === 'GET'  && $c1 === 'limits'  => $ctrl->limits(),
+            $method === 'POST' && $c1 === 'chunk'   => $ctrl->chunk(),
             default => sendError("Route /api/backup/$c1 not found", 404),
         };
     }
