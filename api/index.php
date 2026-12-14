@@ -351,6 +351,7 @@ try {
             $method === 'GET'   && $c1 === 'today'                       => $ctrl->today(),
             $method === 'GET'   && $c1 === 'day'                         => $ctrl->day(),
             $method === 'GET'   && $c1 === 'summary'                     => $ctrl->summary(),
+            $method === 'GET'   && $c1 === 'calendar'                    => $ctrl->calendar(),
             $method === 'POST'  && $c1 === 'mark' && $c2 === ''          => $ctrl->mark(),
             $method === 'DELETE'&& $c1 === 'mark' && $c2 !== ''          => $ctrl->unmark($c2),
             $method === 'GET'   && $c1 === 'mark-settings'               => $ctrl->markSettings(),

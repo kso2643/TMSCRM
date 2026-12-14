@@ -1,3 +1,24 @@
+# Update — 14 Dec (second): Monthly attendance as a calendar
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains everything from the first 14 Dec update below.) One new file: `crm/attendance-calendar.js`.
+
+- **Attendance → All employees** (Admins) has a new **📅 Monthly attendance** calendar:
+  - one row per person and one column per day of the month (with the weekday letter), plus totals at the end: present, half days, absent, leave, not marked, hours;
+  - each day is coloured and lettered: **P** present, **P✍** present marked by admin, **½** half day, **A** absent, **L** leave, **L?** leave asked (waiting), **–** not marked, **S** Sunday;
+  - today is outlined in orange.
+- **Using it:**
+  - Hover over a day to see the in / out time and hours.
+  - Click a day to open it in **Mark attendance** below, ready to mark.
+  - It follows the month, year and department picked above.
+  - **Find a person**, **⬇ Excel (CSV)** and **🖨 Print** (A4 landscape) are at the top.
+- **Everyone** (sales staff too) sees **My attendance calendar** on the Attendance page:
+  - their own month, Monday to Sunday, with the status of each day and the in–out times;
+  - totals for the month;
+  - **‹ ›** to move between months.
+- Admins see their own calendar on the **My attendance** tab.
+
+---
+
 # Update — 14 Dec: Mark present / absent by hand (with admin control), item totals and monthly movements on Orders, item search
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Three new Attendance columns (markedById, markedAt, markedReason) are added by themselves.

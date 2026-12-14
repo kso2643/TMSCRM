@@ -184,10 +184,14 @@
     var body = el('div', { class: 'hidden' });
     var dayBox = el('div', { class: 'card mb-4 hidden', id: 'att-day' });
     var sumBox = el('div', { class: 'card mb-4 hidden overflow-hidden', id: 'att-sum' });
+    var calBox = el('div', { class: 'card mb-4 hidden overflow-hidden', id: 'att-cal' });     // v11.71: month as a calendar (everyone)
+    var mineBox = el('div', { class: 'card mb-4 overflow-hidden', id: 'att-mine-cal' });     // v11.71: my month as a calendar
     var dayDate = todayIso();
 
     wrap.appendChild(tabs);
+    wrap.appendChild(mineBox);
     wrap.appendChild(sumBox);
+    wrap.appendChild(calBox);
     wrap.appendChild(dayBox);
     wrap.appendChild(filters);
     wrap.appendChild(body);
@@ -265,6 +269,9 @@
       body.classList.toggle('hidden', !showAll);
       dayBox.classList.toggle('hidden', !showAll);
       sumBox.classList.toggle('hidden', !showAll);
+      calBox.classList.toggle('hidden', !showAll);
+      mineBox.classList.toggle('hidden', showAll);
+      if (!showAll && !mineBox.firstChild && window.AttCal) window.AttCal.mine(mineBox);
       if (showAll) { load(); loadDay(); }
     }
 
@@ -485,9 +492,16 @@
       body.appendChild(el('div', { class: 'card p-10 text-center text-muted', text: msg }));
     }
 
+    function loadCal() {
+      if (!window.AttCal) return;
+      window.AttCal.team(calBox, { month: month, year: year, department: dept, onDay: function (date) {
+        dayDate = date; loadDay(); setTimeout(function () { dayBox.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50);
+      } });
+    }
     function load() {
       setMsg('Loading…');
       loadSummary();
+      loadCal();
       var q = '?month=' + month + '&year=' + year +
               (status ? '&status=' + encodeURIComponent(status) : '') +
               (dept ? '&department=' + encodeURIComponent(dept) : '');
@@ -592,7 +606,14 @@
   // ── keep it attached across client-side navigation ──────────────────
   function tryMount() {
     if (!/^\/attendance\/?$/.test(location.pathname)) return;
-    if (!isAdmin()) return;
+    if (!isAdmin()) {
+      if (!window.AttCal || document.getElementById('att-mine-cal')) return;
+      var hc = findHistoryCard();
+      if (!hc) return;
+      var mb = el('div', { class: 'card mb-4 overflow-hidden', id: 'att-mine-cal' }); mb.setAttribute(MARK, '1');
+      hc.parentNode.insertBefore(mb, hc); window.AttCal.mine(mb);
+      return;
+    }
     if (document.querySelector('[' + MARK + ']')) return;   // already there
     var card = findHistoryCard();
     if (card) mount(card);

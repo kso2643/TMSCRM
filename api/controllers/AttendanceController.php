@@ -285,6 +285,70 @@ class AttendanceController
         sendSuccess(['employees' => $rows, 'totals' => $tot, 'workingDays' => $workDays, 'from' => $from, 'to' => $last]);
     }
 
+    /**
+     * GET /api/attendance/calendar?month=&year=[&userId=] — v11.71: the month day by day.
+     * Admins get everyone (or one person); others only themselves.
+     * Day codes: P present · PM present (marked by hand) · H half day · A absent · L leave · LP leave waiting
+     *            · NM not marked (past working day) · S Sunday · F future · '' before joining.
+     */
+    public function calendar(): void
+    {
+        $auth = authenticate();
+        $isAdmin = (ROLE_LEVELS[$auth['role']] ?? 0) >= ROLE_LEVELS['ADMIN'];
+        $y = (int) (qp('year') ?: date('Y')); $m = (int) (qp('month') ?: date('n'));
+        if ($y < 2000 || $y > 2100 || $m < 1 || $m > 12) sendError('Choose a valid month.', 400);
+        $from = sprintf('%04d-%02d-01', $y, $m); $n = (int) date('t', strtotime($from));
+        $to = date('Y-m-d', strtotime("$from +1 month")); $today = date('Y-m-d');
+        $only = $isAdmin ? (string) qp('userId', '') : $auth['id'];
+        $sql = "SELECT id, name, role, department, employeeCode, dateOfJoining FROM `User` WHERE isActive=1" . ($only !== '' ? ' AND id=?' : " AND role<>'SUPER_ADMIN'");
+        try { $st = db()->prepare($sql . ($only === '' ? ' AND deletedAt IS NULL' : '') . ' ORDER BY name'); $st->execute($only !== '' ? [$only] : []); }
+        catch (Throwable $e) { $st = db()->prepare(str_replace(', employeeCode, dateOfJoining', '', $sql) . ' ORDER BY name'); $st->execute($only !== '' ? [$only] : []); }
+        $users = $st->fetchAll();
+        if (!$users) sendSuccess(['month' => $m, 'year' => $y, 'days' => $n, 'users' => []]);
+        $ids = array_column($users, 'id'); $in = implode(',', array_fill(0, count($ids), '?'));
+        $a = db()->prepare("SELECT userId, DATE(date) d, checkIn, checkOut, workingHours, status, markedById FROM `Attendance` WHERE userId IN ($in) AND date>=? AND date<?");
+        $a->execute(array_merge($ids, ["$from 00:00:00", "$to 00:00:00"]));
+        $att = []; foreach ($a->fetchAll() as $r) $att[$r['userId']][$r['d']] = $r;
+        $lv = [];
+        try {
+            $q = db()->prepare("SELECT userId, fromDate, toDate, leaveType, status, originalType, isLop FROM `Leave` WHERE userId IN ($in) AND status IN ('PENDING','APPROVED') AND leaveType<>'PERMISSION' AND fromDate<? AND toDate>=?");
+            $q->execute(array_merge($ids, [$to, $from]));
+            foreach ($q->fetchAll() as $r) {
+                $a1 = max(substr($r['fromDate'], 0, 10), $from); $b1 = min(substr($r['toDate'], 0, 10), date('Y-m-d', strtotime("$to -1 day")));
+                for ($d = $a1; $d <= $b1; $d = date('Y-m-d', strtotime("$d +1 day"))) $lv[$r['userId']][$d] = $r;
+            }
+        } catch (Throwable $e) {}
+        $LBL = ['CASUAL' => 'Casual leave', 'SICK' => 'Sick leave', 'PERSONAL' => 'Personal leave', 'HALF_DAY' => 'Half day', 'EARNED' => 'Earned leave'];
+        $out = [];
+        foreach ($users as $u) {
+            $days = []; $t = ['P' => 0, 'H' => 0, 'A' => 0, 'L' => 0, 'NM' => 0, 'hours' => 0.0];
+            $join = !empty($u['dateOfJoining']) ? substr($u['dateOfJoining'], 0, 10) : null;
+            for ($i = 1; $i <= $n; $i++) {
+                $d = sprintf('%04d-%02d-%02d', $y, $m, $i); $r = $att[$u['id']][$d] ?? null; $l = $lv[$u['id']][$d] ?? null;
+                $sun = date('N', strtotime($d)) === '7';
+                $c = ''; $note = '';
+                if ($l && $l['status'] === 'APPROVED' && $l['leaveType'] === 'HALF_DAY') { $c = 'H'; $note = 'Half day'; }
+                elseif ($l && $l['status'] === 'APPROVED' && ($l['originalType'] ?? '') === 'ABSENT') { $c = 'A'; $note = 'Absent (loss of pay)'; }
+                elseif ($l && $l['status'] === 'APPROVED') { $c = 'L'; $note = ($LBL[$l['leaveType']] ?? $l['leaveType']) . (!empty($l['isLop']) ? ' (loss of pay)' : ''); }
+                elseif ($r && $r['checkIn']) { $c = $r['status'] === 'HALF_DAY' ? 'H' : (!empty($r['markedById']) ? 'PM' : 'P'); }
+                elseif ($r && $r['status'] === 'ABSENT') { $c = 'A'; }
+                elseif ($l) { $c = 'LP'; $note = 'Leave asked — waiting'; }
+                elseif ($d > $today) $c = 'F';
+                elseif ($sun) $c = 'S';
+                elseif ($join && $d < $join) $c = '';
+                else $c = 'NM';
+                if ($c === 'F' && $sun) $c = 'S';
+                if ($c === 'P' || $c === 'PM') $t['P']++; elseif ($c === 'H') $t['H']++; elseif ($c === 'A') $t['A']++; elseif ($c === 'L') $t['L']++; elseif ($c === 'NM') $t['NM']++;
+                if ($r && $r['workingHours'] !== null) $t['hours'] += (float) $r['workingHours'];
+                $days[] = ['d' => $i, 'c' => $c, 'in' => $r && $r['checkIn'] ? substr($r['checkIn'], 11, 5) : null, 'out' => $r && $r['checkOut'] ? substr($r['checkOut'], 11, 5) : null,
+                           'hrs' => $r && $r['workingHours'] !== null ? (float) $r['workingHours'] : null, 'note' => $note];
+            }
+            $t['hours'] = round($t['hours'], 1);
+            $out[] = ['id' => $u['id'], 'name' => $u['name'], 'role' => $u['role'], 'department' => $u['department'], 'code' => $u['employeeCode'] ?? null, 'days' => $days, 'totals' => $t];
+        }
+        sendSuccess(['month' => $m, 'year' => $y, 'days' => $n, 'firstWeekday' => (int) date('N', strtotime($from)), 'today' => $today, 'users' => $out]);
+    }
+
     public function all(): void
     {
         $auth = authenticate(); require_admin($auth);
