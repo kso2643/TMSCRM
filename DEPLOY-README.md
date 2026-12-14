@@ -1,3 +1,20 @@
+# Update — 14 Dec (eighth): Key customers' low stock on the Dashboard
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+
+- The **Dashboard** has a second card under 🚚 Pending supplies: **⭐ Low stock for key customers**.
+- **The card shows:**
+  - how many of your key customers' regular moving items are below the low-stock limit (50 unless changed);
+  - how many regular items and key customers there are.
+- **Each low item shows:** the key customer, the item (code, brand), **stock now** ("20 left"), how much the customer **usually takes per month**, and the last supplied date. Click a line to open Supplied master → 🔁 Regular moving items.
+- **When there's nothing to list:**
+  - Nothing low: "✓ Every regular item of your key customers has 50 or more in stock".
+  - No key customers marked yet: it explains how (☆ in Supplied master → Regular moving items).
+- It is the same list as the 9:30 "⭐ Low stock for key customers" alert.
+- Also: the Pending supplies card now says "1 item / 1 order" instead of "1 items / 1 orders".
+
+---
+
 # Update — 14 Dec (seventh): Ordered / Supplied with dates, delete items, pending supplies, regular moving items, key customers, break button in the top bar
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
