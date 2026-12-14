@@ -75,7 +75,7 @@
     document.body.appendChild(t); setTimeout(function () { t.remove(); }, 4500);
   }
   var DAY_STATE = {
-    PRESENT: ['Present', 'badge-green'], NOT_MARKED: ['Not punched in', 'badge-gray'], ABSENT: ['Absent', 'badge-red'],
+    PRESENT: ['Present', 'badge-green'], NOT_MARKED: ['Not marked', 'badge-gray'], ABSENT: ['Absent', 'badge-red'],
     ON_LEAVE: ['On leave', 'badge-yellow'], HALF_DAY: ['Half day', 'badge-yellow'], LEAVE_PENDING: ['Leave pending', 'badge-gray']
   };
   var KINDS = [['ABSENT', 'Absent (loss of pay)'], ['CASUAL', 'Casual leave'], ['SICK', 'Sick leave'], ['PERSONAL', 'Personal leave'], ['HALF_DAY', 'Half day']];
@@ -300,42 +300,153 @@
        absent or leave (saved as an approved leave, so leave page + payslip count it). */
     function loadDay() {
       dayBox.innerHTML = '';
-      var dIn = el('input', { type: 'date', class: selectCls, id: 'att-day-date', value: dayDate });
+      var dIn = el('input', { type: 'date', class: selectCls, id: 'att-day-date', value: dayDate, max: todayIso() });
       dIn.addEventListener('change', function () { if (dIn.value) { dayDate = dIn.value; loadDay(); } });
       var head = el('div', { class: 'px-5 py-3 border-b border-slate-200 dark:border-slate-700 flex flex-wrap gap-3 items-center' }, [
-        el('span', { class: 'text-sm font-semibold text-slate-900 dark:text-slate-100', text: 'Mark attendance — absent / leave' }), dIn,
+        el('span', { class: 'text-sm font-semibold text-slate-900 dark:text-slate-100', text: 'Mark attendance — present / absent / leave' }), dIn,
         el('span', { class: 'text-xs text-muted', id: 'att-day-counts', text: 'Loading…' })]);
+      var rulesBar = el('div', { class: 'px-5 py-2 text-xs text-muted flex flex-wrap gap-2 items-center', id: 'att-rules', style: 'background:rgba(148,163,184,.08)' });
+      var bulkBar = el('div', { class: 'px-5 py-2 flex flex-wrap gap-2 items-center border-b border-slate-200 dark:border-slate-700', id: 'att-bulk' });
       var list = el('div', { class: 'overflow-x-auto' });
-      dayBox.appendChild(head); dayBox.appendChild(list);
+      dayBox.appendChild(head); dayBox.appendChild(rulesBar); dayBox.appendChild(bulkBar); dayBox.appendChild(list);
       api('/attendance/day?date=' + dayDate).then(function (res) {
-        var d = res.data, c = d.counts || {};
-        document.getElementById('att-day-counts').textContent = [(c.PRESENT || 0) + ' present', (c.ABSENT || 0) + ' absent', ((c.ON_LEAVE || 0) + (c.HALF_DAY || 0)) + ' on leave', (c.NOT_MARKED || 0) + ' not punched in'].join(' · ');
+        var d = res.data, c = d.counts || {}, R = d.rules || {};
+        document.getElementById('att-day-counts').textContent = [(c.PRESENT || 0) + ' present', (c.ABSENT || 0) + ' absent', ((c.ON_LEAVE || 0) + (c.HALF_DAY || 0)) + ' on leave', (c.NOT_MARKED || 0) + ' not marked'].join(' · ');
+        /* the rules the Super Admin set */
+        rulesBar.appendChild(el('span', { text: '🔒 Who can mark: ' + (R.who === 'SUPER_ADMIN' ? 'Super Admin only' : 'Admins and Super Admin') + ' · ' +
+          (R.backDays ? 'up to ' + R.backDays + ' days back' : 'any past day') + (R.reasonRequired ? ' · reason needed' : '') + ' · every mark is saved with who did it' }));
+        if (d.canEditRules) rulesBar.appendChild(el('button', { class: 'btn-secondary text-xs', id: 'att-rules-edit', text: 'Change', onclick: function () { rulesDialog(R); } }));
+        if (d.locked) rulesBar.appendChild(el('b', { style: 'color:#b91c1c', id: 'att-locked', text: 'This day is more than ' + R.backDays + ' days back — only the Super Admin can change it.' }));
+        var picks = {};
         var tb = el('tbody');
+        var notMarked = d.rows.filter(function (r) { return r.state === 'NOT_MARKED'; });
         d.rows.forEach(function (r) {
           var base = r.state.split('+')[0], st = DAY_STATE[base] || [base, 'badge-gray'];
+          var mk = r.attendance && r.attendance.marked;
           var info = r.leave ? r.leave.label + (r.leave.days > 1 ? ' · ' + r.leave.days + ' days (' + fmtDate(r.leave.from) + ' – ' + fmtDate(r.leave.to) + ')' : '') + (r.leave.lop ? ' · loss of pay' : '') + (r.leave.by ? ' · by ' + r.leave.by : '')
-            : r.attendance ? 'In ' + (r.attendance.checkIn || '—') + (r.attendance.checkOut ? ' · Out ' + r.attendance.checkOut : '') : '';
-          var acts = el('div', { class: 'flex gap-1 justify-end' });
-          if (!r.leave && base !== 'PRESENT') {
-            acts.appendChild(el('button', { class: 'btn-secondary text-xs', style: 'color:#b91c1c', 'data-absent': r.user.id, text: 'Mark absent', onclick: function () { markDialog(r, 'ABSENT'); } }));
-            acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-leave': r.user.id, text: 'Leave…', onclick: function () { markDialog(r, 'CASUAL'); } }));
-          } else if (!r.leave && base === 'PRESENT') {
-            acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-leave': r.user.id, text: 'Half day…', onclick: function () { markDialog(r, 'HALF_DAY'); } }));
+            : r.attendance ? 'In ' + (r.attendance.checkIn || '—') + (r.attendance.checkOut ? ' · Out ' + r.attendance.checkOut : '') +
+              (mk ? ' · ✍ marked by ' + (mk.by || 'admin') + (mk.reason ? ' — ' + mk.reason : '') : ' · punched in') : '';
+          var acts = el('div', { class: 'flex gap-1 justify-end flex-wrap' });
+          if (!d.locked) {
+            if (!r.leave && !r.attendance) {
+              acts.appendChild(el('button', { class: 'btn-secondary text-xs', style: 'color:#15803d', 'data-present': r.user.id, text: 'Mark present', onclick: function () { presentDialog(r); } }));
+              acts.appendChild(el('button', { class: 'btn-secondary text-xs', style: 'color:#b91c1c', 'data-absent': r.user.id, text: 'Mark absent', onclick: function () { markDialog(r, 'ABSENT'); } }));
+              acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-leave': r.user.id, text: 'Leave…', onclick: function () { markDialog(r, 'CASUAL'); } }));
+            } else if (!r.leave && base === 'PRESENT') {
+              if (mk) {
+                acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-edit-present': r.user.id, text: 'Edit', onclick: function () { presentDialog(r); } }));
+                acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-undo': r.user.id, text: 'Undo', onclick: function () {
+                  if (!confirm('Remove "present" for ' + r.user.name + '?')) return;
+                  apiSend('DELETE', '/attendance/mark/' + encodeURIComponent(r.attendance.id)).then(function () { toast('Removed'); loadDay(); load(); }).catch(function (e) { toast(e.message, true); });
+                } }));
+              } else acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-leave': r.user.id, text: 'Half day…', onclick: function () { markDialog(r, 'HALF_DAY'); } }));
+            }
+            if (r.leave && r.leave.marked) acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-undo': r.user.id, text: 'Undo', onclick: function () {
+              if (!confirm('Remove "' + r.leave.label + '" for ' + r.user.name + '?')) return;
+              apiSend('DELETE', '/attendance/mark/' + encodeURIComponent(r.leave.id)).then(function () { toast('Removed'); loadDay(); load(); }).catch(function (e) { toast(e.message, true); });
+            } }));
+            if (r.leave && !r.leave.marked && r.leave.status === 'PENDING') acts.appendChild(el('a', { class: 'btn-secondary text-xs', href: '/leaves/', text: 'Open leave' }));
           }
-          if (r.leave && r.leave.marked) acts.appendChild(el('button', { class: 'btn-secondary text-xs', 'data-undo': r.user.id, text: 'Undo', onclick: function () {
-            if (!confirm('Remove "' + r.leave.label + '" for ' + r.user.name + '?')) return;
-            apiSend('DELETE', '/attendance/mark/' + encodeURIComponent(r.leave.id)).then(function () { toast('Removed'); loadDay(); load(); }).catch(function (e) { toast(e.message, true); });
-          } }));
-          if (r.leave && !r.leave.marked && r.leave.status === 'PENDING') acts.appendChild(el('a', { class: 'btn-secondary text-xs', href: '/leaves/', text: 'Open leave' }));
+          var pick = r.state === 'NOT_MARKED' && !d.locked ? el('input', { type: 'checkbox', 'data-pick': r.user.id, onchange: function (e) { if (e.target.checked) picks[r.user.id] = r; else delete picks[r.user.id]; syncBulk(); } }) : null;
           tb.appendChild(el('tr', { class: 'table-row', 'data-row': r.user.id }, [
+            el('td', { class: 'px-3 py-2 w-6' }, pick ? [pick] : []),
             el('td', { class: 'px-4 py-2 font-medium whitespace-nowrap', text: r.user.name }),
             el('td', { class: 'px-4 py-2 text-muted whitespace-nowrap', text: String(r.user.role || '').replace(/_/g, ' ').toLowerCase() + (r.user.department ? ' · ' + r.user.department : '') }),
-            el('td', { class: 'px-4 py-2' }, [el('span', { class: 'badge ' + st[1], text: st[0] + (/PUNCHED/.test(r.state) ? ' (punched in)' : '') })]),
+            el('td', { class: 'px-4 py-2' }, [el('span', { class: 'badge ' + st[1], text: st[0] + (mk ? ' (marked)' : /PUNCHED/.test(r.state) ? ' (punched in)' : '') })]),
             el('td', { class: 'px-4 py-2 text-xs text-muted', text: info }),
             el('td', { class: 'px-4 py-2' }, [acts])]));
         });
-        list.appendChild(el('table', { class: 'w-full text-sm' }, [el('thead', { class: 'bg-slate-50 dark:bg-slate-800/50' }, [el('tr', {}, ['Employee', 'Role', 'Status', 'Details', ''].map(function (h) { return el('th', { class: 'table-head text-left px-4 py-2 whitespace-nowrap', text: h }); }))]), tb]));
+        /* many at once: tick people who are not marked, then present / absent for all of them */
+        var cnt = el('span', { class: 'text-xs text-muted', id: 'att-bulk-count' });
+        var bP = el('button', { class: 'btn-secondary text-xs', style: 'color:#15803d', id: 'att-bulk-present', text: 'Mark ticked present' });
+        var bA = el('button', { class: 'btn-secondary text-xs', style: 'color:#b91c1c', id: 'att-bulk-absent', text: 'Mark ticked absent' });
+        function syncBulk() { var n = Object.keys(picks).length; cnt.textContent = n ? n + ' ticked' : 'Tick people who are not marked to mark many at once'; bP.disabled = bA.disabled = !n; }
+        bP.onclick = function () { bulkDialog(Object.keys(picks).map(function (k) { return picks[k]; }), 'PRESENT'); };
+        bA.onclick = function () { bulkDialog(Object.keys(picks).map(function (k) { return picks[k]; }), 'ABSENT'); };
+        if (!d.locked && notMarked.length) {
+          bulkBar.appendChild(el('button', { class: 'btn-secondary text-xs', id: 'att-pick-all', text: 'Tick all not marked (' + notMarked.length + ')', onclick: function () {
+            list.querySelectorAll('[data-pick]').forEach(function (x) { x.checked = true; }); notMarked.forEach(function (r) { picks[r.user.id] = r; }); syncBulk(); } }));
+          bulkBar.appendChild(bP); bulkBar.appendChild(bA); bulkBar.appendChild(cnt); syncBulk();
+        } else bulkBar.style.display = 'none';
+        list.appendChild(el('table', { class: 'w-full text-sm' }, [el('thead', { class: 'bg-slate-50 dark:bg-slate-800/50' }, [el('tr', {}, ['', 'Employee', 'Role', 'Status', 'Details', ''].map(function (h) { return el('th', { class: 'table-head text-left px-4 py-2 whitespace-nowrap', text: h }); }))]), tb]));
       }).catch(function (e) { document.getElementById('att-day-counts').textContent = e.message; });
+    }
+
+    function modalCard(width) {
+      document.querySelectorAll('.am-modal').forEach(function (m) { m.remove(); });
+      var card = el('div', { class: 'card p-5', style: 'max-width:' + (width || 440) + 'px;width:100%' });
+      var m = el('div', { class: 'am-modal' }, [card]);
+      m.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2147483400;display:flex;align-items:flex-start;justify-content:center;padding:10vh 1rem';
+      m.addEventListener('click', function (e) { if (e.target === m) m.remove(); });
+      document.body.appendChild(m);
+      return { m: m, card: card };
+    }
+    /* present by hand (forgot to punch, phone not working): in / out time + reason */
+    function presentDialog(r) {
+      var M = modalCard(), a = r.attendance, edit = !!(a && a.marked);
+      var tin = el('input', { type: 'time', class: selectCls + ' w-full', id: 'ap-in', value: (a && a.in) || '09:30' });
+      var tout = el('input', { type: 'time', class: selectCls + ' w-full', id: 'ap-out', value: (a && a.out) || '18:30' });
+      var reason = el('input', { class: selectCls + ' w-full', id: 'ap-reason', value: (edit && a.marked.reason) || '', placeholder: 'e.g. Forgot to punch in, phone not working' });
+      var err = el('div', { class: 'text-xs', style: 'color:#b91c1c;min-height:1rem', id: 'ap-err' });
+      var save = el('button', { class: 'btn-primary', id: 'ap-save', text: edit ? 'Save' : 'Mark present' });
+      save.onclick = function () {
+        save.disabled = true; err.textContent = '';
+        var body = { userId: r.user.id, date: dayDate, kind: 'PRESENT', checkIn: tin.value, checkOut: tout.value, reason: reason.value.trim() };
+        (edit ? apiSend('PATCH', '/attendance/mark-present/' + encodeURIComponent(a.id), body) : apiSend('POST', '/attendance/mark', body))
+          .then(function (j) { M.m.remove(); toast(j.message); loadDay(); load(); })
+          .catch(function (e) { err.textContent = e.message; save.disabled = false; });
+      };
+      [el('h3', { class: 'text-base font-semibold mb-1', text: (edit ? 'Edit present — ' : 'Mark present — ') + r.user.name }),
+       el('p', { class: 'text-xs text-muted mb-3', text: fmtDate(dayDate) + ' · saved with your name; the employee and payroll see it as present' }),
+       el('div', { class: 'grid grid-cols-2 gap-2' }, [el('label', { class: 'block text-xs text-muted mb-2' }, ['In time', tin]), el('label', { class: 'block text-xs text-muted mb-2' }, ['Out time (blank = not out yet)', tout])]),
+       el('label', { class: 'block text-xs text-muted mb-2' }, ['Reason', reason]), err,
+       el('div', { class: 'flex gap-2 justify-end mt-3' }, [el('button', { class: 'btn-secondary', text: 'Cancel', onclick: function () { M.m.remove(); } }), save])].forEach(function (x) { M.card.appendChild(x); });
+    }
+    function bulkDialog(rows, kind) {
+      if (!rows.length) return;
+      var M = modalCard(), P = kind === 'PRESENT';
+      var tin = el('input', { type: 'time', class: selectCls + ' w-full', id: 'ab-in', value: '09:30' });
+      var tout = el('input', { type: 'time', class: selectCls + ' w-full', id: 'ab-out', value: '18:30' });
+      var reason = el('input', { class: selectCls + ' w-full', id: 'ab-reason', placeholder: P ? 'e.g. Server down — could not punch in' : 'e.g. Did not come, not informed' });
+      var err = el('div', { class: 'text-xs', style: 'color:#b91c1c;min-height:1rem;white-space:pre-line', id: 'ab-err' });
+      var save = el('button', { class: 'btn-primary', id: 'ab-save', text: (P ? 'Mark present' : 'Mark absent') + ' (' + rows.length + ')' });
+      save.onclick = function () {
+        save.disabled = true; err.textContent = '';
+        var fails = [], done = 0, i = 0;
+        (function next() {
+          if (i >= rows.length) {
+            if (fails.length) { err.textContent = fails.join('\n'); save.disabled = false; } else M.m.remove();
+            toast(done + ' marked ' + (P ? 'present' : 'absent') + (fails.length ? ' · ' + fails.length + ' not marked' : ''), !!fails.length); loadDay(); load(); return;
+          }
+          var r = rows[i++];
+          apiSend('POST', '/attendance/mark', { userId: r.user.id, date: dayDate, kind: kind, checkIn: tin.value, checkOut: tout.value, reason: reason.value.trim() })
+            .then(function () { done++; next(); }).catch(function (e) { fails.push(r.user.name + ': ' + e.message); next(); });
+        })();
+      };
+      [el('h3', { class: 'text-base font-semibold mb-1', text: (P ? 'Mark present' : 'Mark absent') + ' — ' + rows.length + ' people' }),
+       el('p', { class: 'text-xs text-muted mb-3', text: fmtDate(dayDate) + ' · ' + rows.map(function (r) { return r.user.name; }).join(', ') }),
+       P ? el('div', { class: 'grid grid-cols-2 gap-2' }, [el('label', { class: 'block text-xs text-muted mb-2' }, ['In time', tin]), el('label', { class: 'block text-xs text-muted mb-2' }, ['Out time', tout])]) : null,
+       el('label', { class: 'block text-xs text-muted mb-2' }, ['Reason', reason]), err,
+       el('div', { class: 'flex gap-2 justify-end mt-3' }, [el('button', { class: 'btn-secondary', text: 'Cancel', onclick: function () { M.m.remove(); } }), save])].forEach(function (x) { if (x) M.card.appendChild(x); });
+    }
+    /* Super Admin: who may mark, how far back, reason needed */
+    function rulesDialog(R) {
+      var M = modalCard();
+      var who = el('select', { class: selectCls + ' w-full', id: 'ar-who' }, [['ADMIN', 'Admins and Super Admin'], ['SUPER_ADMIN', 'Super Admin only']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+      who.value = R.who || 'ADMIN';
+      var back = el('input', { type: 'number', min: '0', max: '366', class: selectCls + ' w-full', id: 'ar-back', value: String(R.backDays == null ? 31 : R.backDays) });
+      var rq = el('input', { type: 'checkbox', id: 'ar-reason' }); rq.checked = R.reasonRequired !== false;
+      var err = el('div', { class: 'text-xs', style: 'color:#b91c1c;min-height:1rem' });
+      var save = el('button', { class: 'btn-primary', id: 'ar-save', text: 'Save' });
+      save.onclick = function () {
+        apiSend('PUT', '/attendance/mark-settings', { who: who.value, backDays: Number(back.value || 0), reasonRequired: rq.checked })
+          .then(function () { M.m.remove(); toast('Saved'); loadDay(); }).catch(function (e) { err.textContent = e.message; });
+      };
+      [el('h3', { class: 'text-base font-semibold mb-3', text: 'Manual attendance — rules' }),
+       el('label', { class: 'block text-xs text-muted mb-2' }, ['Who can mark present / absent / leave', who]),
+       el('label', { class: 'block text-xs text-muted mb-2' }, ['How many days back Admins can mark (0 = no limit; the Super Admin can always)', back]),
+       el('label', { class: 'flex items-center gap-2 text-xs text-muted mb-2' }, [rq, 'A reason is needed for present / absent']), err,
+       el('div', { class: 'flex gap-2 justify-end mt-3' }, [el('button', { class: 'btn-secondary', text: 'Cancel', onclick: function () { M.m.remove(); } }), save])].forEach(function (x) { M.card.appendChild(x); });
     }
 
     function markDialog(r, kind) {
@@ -349,7 +460,7 @@
       var dt = el('input', { type: 'date', class: selectCls + ' w-full', id: 'am-date', value: dayDate });
       var days = el('input', { type: 'number', min: '1', max: '60', step: '1', class: selectCls + ' w-full', id: 'am-days', value: '1' });
       var lop = el('input', { type: 'checkbox', id: 'am-lop' });
-      var reason = el('input', { class: selectCls + ' w-full', id: 'am-reason', placeholder: kind === 'ABSENT' ? 'e.g. Did not come, not informed' : 'e.g. Fever, informed by phone' });
+      var reason = el('input', { class: selectCls + ' w-full', id: 'am-reason', placeholder: kind === 'ABSENT' ? 'e.g. Did not come, not informed' : 'e.g. Fever, informed by phone' });   /* (needed for absent when the Super Admin asks for reasons) */
       var daysRow = el('label', { class: 'block text-xs text-muted mb-2' }, ['Number of days', days]);
       var lopRow = el('label', { class: 'flex items-center gap-2 text-xs text-muted mb-2' }, [lop, 'Loss of pay']);
       function sync() { daysRow.style.display = k.value === 'HALF_DAY' ? 'none' : ''; lopRow.style.display = k.value === 'ABSENT' ? 'none' : ''; }
@@ -364,7 +475,7 @@
       };
       card.appendChild(el('h3', { class: 'text-base font-semibold mb-3', text: r.user.name }));
       [el('label', { class: 'block text-xs text-muted mb-2' }, ['Mark as', k]), el('label', { class: 'block text-xs text-muted mb-2' }, ['From date', dt]), daysRow, lopRow,
-       el('label', { class: 'block text-xs text-muted mb-2' }, ['Reason (optional)', reason]), err,
+       el('label', { class: 'block text-xs text-muted mb-2' }, ['Reason', reason]), err,
        el('div', { class: 'flex gap-2 justify-end mt-3' }, [el('button', { class: 'btn-secondary', text: 'Cancel', onclick: function () { m.remove(); } }), save])].forEach(function (x) { card.appendChild(x); });
       document.body.appendChild(m);
     }

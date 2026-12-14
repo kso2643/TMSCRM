@@ -267,6 +267,7 @@
     injectCss();
     var all = [];
     var from = '', to = '', engineerId = '', deliveryStatus = '', orderType = '', procurementStatus = '', proformaStatus = '', brandF = '', firmF = '', searchQ = (function () { try { return new URLSearchParams(location.search).get('q') || ''; } catch (e) { return ''; } })();
+    var itemQ = (function () { try { return new URLSearchParams(location.search).get('item') || ''; } catch (e) { return ''; } })();   // v11.70
     var engineers = [];
     var expanded = {};    // orderId -> true while its row is open
     var presets = {};     // orderId -> delivery status picked from the dropdown that needs the materials panel
@@ -276,6 +277,7 @@
     var stats = el('div', { class: 'ox-stats' });
     var filters = el('div', { class: 'ox-filters' });
     var flashBox = el('div');
+    var itemBox = el('div', { id: 'ox-item-sum' });   // v11.70: item totals + monthly movements
     var regBox = el('div');
     var confirmBox = el('div', { id: 'confirm-items' });
     // Plain wrapper — loading/error/table each render their own card inside it.
@@ -290,7 +292,7 @@
           el('button', { class: 'btn-primary', onclick: function () { openOrderDialog(null, load); } }, [ic('plus'), ' New order'])
         ])
       ]),
-      regBox, confirmBox, stats, filters, flashBox, body
+      regBox, confirmBox, stats, filters, flashBox, itemBox, body
     ]));
     // ── typed-in items waiting for their code to be confirmed (Manager / Admin / Super Admin) ──
     function loadPending() {
@@ -370,11 +372,80 @@
       if (brandF) q.push('brand=' + encodeURIComponent(brandF));
       if (firmF) q.push('firm=' + firmF);
       if (searchQ) q.push('search=' + encodeURIComponent(searchQ));
+      if (itemQ) q.push('item=' + encodeURIComponent(itemQ));
       q.push('limit=100');
       return q.join('&');
     }
 
+    /* v11.70: when an item is searched - its totals, the matching products, top customers and the
+       month-by-month movement (ordered, supplied, stock in / out) */
+    function loadItemSummary() {
+      itemBox.innerHTML = '';
+      if (itemQ.length < 2) return;
+      var q = query().replace(/(^|&)limit=\d+/, '');
+      itemBox.appendChild(el('div', { class: 'card p-4 text-sm text-muted', text: 'Adding up “' + itemQ + '”…' }));
+      api('GET', '/orders/item-summary?' + q).then(function (res) {
+        var d = res.data, t = d.totals; itemBox.innerHTML = '';
+        var money = function (v) { return '₹' + Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 }); };
+        var unitTxt = function (list, k) { return list.map(function (u) { return fmtQty(u[k]) + ' ' + u.unit; }).join(' + ') || '0'; };
+        var card = el('div', { class: 'card p-4', style: 'border-top:3px solid #1e3a8a' });
+        card.appendChild(el('div', { class: 'flex items-center justify-between gap-2 flex-wrap mb-3' }, [
+          el('div', {}, [el('h2', { class: 'text-base font-semibold text-slate-900 dark:text-slate-100', text: '📦 Item: “' + d.item + '”' }),
+            el('p', { class: 'text-xs text-muted', text: t.lines ? (t.lines + ' order line' + (t.lines === 1 ? '' : 's') + ' · first ' + fmtDate(t.firstAt) + ' · last ' + fmtDate(t.lastAt) + (t.linesWithoutPrice ? ' · ' + t.linesWithoutPrice + ' line(s) without a rate are not in the value' : '')) : 'No order has this item (with these filters).' })]),
+          el('button', { class: 'btn-secondary btn-sm', type: 'button', text: 'Clear item', onclick: function () { itemQ = ''; renderFilters(); load(); } })]));
+        if (!t.lines) { itemBox.appendChild(card); return; }
+        var kp = el('div', { class: 'grid gap-2', id: 'ox-item-kpis', style: 'grid-template-columns:repeat(auto-fit,minmax(130px,1fr))' });
+        [['Total ordered', unitTxt(d.byUnit, 'qty'), '#1e3a8a'], ['Supplied', unitTxt(d.byUnit, 'supplied'), '#15803d'], ['Pending', unitTxt(d.byUnit, 'pending'), '#b45309'],
+         ['Total value', money(t.value), '#0f766e'], ['Orders', String(t.orders), '#334155'], ['Customers', String(t.customers), '#334155'],
+         ['In stock now', t.inStock == null ? '—' : fmtQty(t.inStock), '#7c3aed']].forEach(function (k) {
+          kp.appendChild(el('div', { class: 'rounded-lg p-3', 'data-item-kpi': k[0], style: 'background:rgba(148,163,184,.1);border-left:3px solid ' + k[2] }, [
+            el('div', { class: 'text-xs text-muted', text: k[0] }), el('div', { class: 'font-bold text-slate-900 dark:text-slate-100', style: 'font-size:1.05rem', text: k[1] })]));
+        });
+        card.appendChild(kp);
+        // monthly movements
+        var max = 1; d.months.forEach(function (m) { max = Math.max(max, m.orderedQty, m.suppliedQty, m.stockIn, m.stockOut); });
+        var bar = function (v, c) { return el('span', { style: 'display:inline-block;height:8px;border-radius:2px;vertical-align:middle;margin-right:6px;background:' + c + ';width:' + Math.round(70 * v / max) + 'px' }); };
+        var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        var tot = { o: 0, v: 0, n: 0, s: 0, i: 0, x: 0 };
+        var rows = d.months.slice().reverse().map(function (m) {
+          tot.o += m.orderedQty; tot.v += m.orderedValue; tot.n += m.orders; tot.s += m.suppliedQty; tot.i += m.stockIn; tot.x += m.stockOut;
+          var quiet = !m.orderedQty && !m.suppliedQty && !m.stockIn && !m.stockOut;
+          return el('tr', { class: 'table-row', 'data-month': m.month, style: quiet ? 'opacity:.45' : '' }, [
+            el('td', { class: 'px-3 py-1.5 whitespace-nowrap font-medium', text: MN[Number(m.month.slice(5)) - 1] + ' ' + m.month.slice(0, 4) }),
+            el('td', { class: 'px-3 py-1.5 whitespace-nowrap' }, [bar(m.orderedQty, '#1e3a8a'), fmtQty(m.orderedQty)]),
+            el('td', { class: 'px-3 py-1.5 text-right', text: m.orders || '—' }),
+            el('td', { class: 'px-3 py-1.5 text-right', text: m.orderedValue ? money(m.orderedValue) : '—' }),
+            el('td', { class: 'px-3 py-1.5 whitespace-nowrap' }, [bar(m.suppliedQty, '#15803d'), fmtQty(m.suppliedQty)]),
+            el('td', { class: 'px-3 py-1.5 text-right', text: m.stockIn ? '+' + fmtQty(m.stockIn) : '—' }),
+            el('td', { class: 'px-3 py-1.5 text-right', text: m.stockOut ? '−' + fmtQty(m.stockOut) : '—' })]);
+        });
+        rows.push(el('tr', { style: 'font-weight:700;border-top:2px solid #cbd5e1' }, [el('td', { class: 'px-3 py-1.5', text: 'Total' }), el('td', { class: 'px-3 py-1.5', text: fmtQty(tot.o) }),
+          el('td', { class: 'px-3 py-1.5 text-right', text: tot.n }), el('td', { class: 'px-3 py-1.5 text-right', text: money(tot.v) }), el('td', { class: 'px-3 py-1.5', text: fmtQty(tot.s) }),
+          el('td', { class: 'px-3 py-1.5 text-right', text: tot.i ? '+' + fmtQty(tot.i) : '—' }), el('td', { class: 'px-3 py-1.5 text-right', text: tot.x ? '−' + fmtQty(tot.x) : '—' })]));
+        var th = function (h, r) { return el('th', { class: 'table-head px-3 py-1.5 whitespace-nowrap ' + (r ? 'text-right' : 'text-left'), text: h }); };
+        card.appendChild(el('h3', { class: 'text-sm font-semibold mt-4 mb-1', text: 'Monthly movements' }));
+        card.appendChild(el('div', { class: 'overflow-x-auto' }, [el('table', { class: 'w-full text-sm', id: 'ox-item-months' }, [
+          el('thead', {}, [el('tr', {}, [th('Month'), th('Ordered qty'), th('Orders', 1), th('Order value', 1), th('Supplied qty'), th('Stock in', 1), th('Stock out', 1)])]), el('tbody', {}, rows)])]));
+        // which products matched, and who buys them
+        var grid = el('div', { class: 'grid gap-4 mt-4', style: 'grid-template-columns:repeat(auto-fit,minmax(320px,1fr))' });
+        grid.appendChild(el('div', {}, [el('h3', { class: 'text-sm font-semibold mb-1', text: 'Items found (' + d.products.length + ')' }),
+          el('div', { class: 'overflow-x-auto' }, [el('table', { class: 'w-full text-sm', id: 'ox-item-products' }, [el('thead', {}, [el('tr', {}, [th('Item'), th('Qty', 1), th('Supplied', 1), th('Pending', 1), th('Avg rate', 1), th('Value', 1)])]),
+            el('tbody', {}, d.products.map(function (p) { return el('tr', { class: 'table-row' }, [
+              el('td', { class: 'px-3 py-1.5' }, [el('div', { class: 'font-medium', text: p.name || p.itemCode }), el('div', { class: 'text-xs text-muted', text: [p.itemCode, p.brand, p.orders + ' order' + (p.orders === 1 ? '' : 's'), 'last ' + fmtDate(p.lastAt)].filter(Boolean).join(' · ') })]),
+              el('td', { class: 'px-3 py-1.5 text-right whitespace-nowrap', text: fmtQty(p.qty) + ' ' + p.unit }), el('td', { class: 'px-3 py-1.5 text-right', text: fmtQty(p.supplied) }),
+              el('td', { class: 'px-3 py-1.5 text-right', style: p.pending ? 'color:#b45309;font-weight:600' : '', text: fmtQty(p.pending) }),
+              el('td', { class: 'px-3 py-1.5 text-right', text: p.avgRate == null ? '—' : '₹' + Number(p.avgRate).toLocaleString('en-IN') }), el('td', { class: 'px-3 py-1.5 text-right', text: money(p.value) })]); }))])])]));
+        grid.appendChild(el('div', {}, [el('h3', { class: 'text-sm font-semibold mb-1', text: 'Top customers' }),
+          el('table', { class: 'w-full text-sm', id: 'ox-item-customers' }, [el('thead', {}, [el('tr', {}, [th('Customer'), th('Qty', 1), th('Orders', 1), th('Value', 1)])]),
+            el('tbody', {}, d.customers.map(function (c) { return el('tr', { class: 'table-row' }, [el('td', { class: 'px-3 py-1.5', text: c.name || '—' }), el('td', { class: 'px-3 py-1.5 text-right', text: fmtQty(c.qty) }),
+              el('td', { class: 'px-3 py-1.5 text-right', text: c.orders }), el('td', { class: 'px-3 py-1.5 text-right', text: money(c.value) })]); }))])]));
+        card.appendChild(grid);
+        itemBox.appendChild(card);
+      }).catch(function (e) { itemBox.innerHTML = ''; itemBox.appendChild(el('div', { class: 'card p-4 text-sm', style: 'color:#b91c1c', text: e.message })); });
+    }
+
     function load() {
+      loadItemSummary();
       body.innerHTML = ''; body.appendChild(el('div', { class: 'card p-10 text-center text-muted', text: 'Loading…' }));
       api('GET', '/orders?' + query()).then(function (res) {
         all = (res.data && res.data.items) || [];
@@ -444,10 +515,14 @@
       toI.value = to;
       toI.addEventListener('change', function () { to = toI.value; load(); });
 
-      var srch = el('input', { type: 'search', class: INPUT, id: 'ox-search', placeholder: 'ORD-2611-0005, customer, PO no.', value: searchQ });
+      var srch = el('input', { type: 'search', class: INPUT, id: 'ox-search', placeholder: 'ORD-2611-0005, customer, PO no., item', value: searchQ });
       var st;
       srch.addEventListener('input', function () { clearTimeout(st); st = setTimeout(function () { searchQ = srch.value.trim(); load(); }, 300); });
-      [labelled('Search', srch), labelled('From', fromI), labelled('To', toI),
+      // v11.70: item name / code - lists the orders with it and adds up its totals + monthly movements
+      var itemI = el('input', { type: 'search', class: INPUT, id: 'ox-item', placeholder: 'e.g. APKT 1604, end mill', value: itemQ });
+      var it2;
+      itemI.addEventListener('input', function () { clearTimeout(it2); it2 = setTimeout(function () { var v = itemI.value.trim(); if (v.length === 1) return; itemQ = v; load(); }, 350); });
+      [labelled('Search', srch), labelled('Item name / code', itemI), labelled('From', fromI), labelled('To', toI),
        labelled('Sales engineer', sel('All engineers', engineers.map(function (e2) { return [e2.id, e2.name]; }), engineerId, function (v) { engineerId = v; })),
        labelled('Delivery', sel('All delivery statuses', DELIVERY_STATUSES, deliveryStatus, function (v) { deliveryStatus = v; })),
        labelled('Price / proforma', sel('All', PROFORMA_STATUSES, proformaStatus, function (v) { proformaStatus = v; })),
@@ -457,7 +532,7 @@
        labelled('Brand', sel('All brands', BRANDS.map(function (b) { return [b, b]; }), brandF, function (v) { brandF = v; })),
        el('div', { class: 'flex items-end' }, [el('button', {
          class: 'btn-secondary w-full', text: 'Clear filters',
-         onclick: function () { from = to = engineerId = deliveryStatus = orderType = procurementStatus = proformaStatus = brandF = firmF = searchQ = ''; renderFilters(); load(); }
+         onclick: function () { from = to = engineerId = deliveryStatus = orderType = procurementStatus = proformaStatus = brandF = firmF = searchQ = itemQ = ''; renderFilters(); load(); }
        })])
       ].forEach(function (n) { filters.appendChild(n); });
     }

@@ -457,6 +457,89 @@ class OrderController
         sendSuccess(['invoices' => $this->invoicesOf($id)], 'Invoice ' . $r['invoiceNo'] . ' removed');
     }
 
+    /** v11.70: item name / code match - every word must appear ("apkt 1604" finds "Insert APKT 1604 PDTR"). */
+    private static function itemMatch(string $al, string $q): array
+    {
+        $words = array_slice(array_values(array_filter(preg_split('/\s+/', trim($q)), fn($x) => $x !== '')), 0, 6);
+        $w = []; $p = [];
+        foreach ($words as $x) { $w[] = "($al.productName LIKE ? OR $al.itemCode LIKE ? OR $al.brand LIKE ?)"; array_push($p, "%$x%", "%$x%", "%$x%"); }
+        return [$w ? implode(' AND ', $w) : '1=1', $p];
+    }
+
+    /**
+     * GET /api/orders/item-summary?item=... (+ the list's filters) — for the items that match:
+     * total ordered / supplied / pending / value, the matching products, the top customers and the
+     * month-by-month movement (ordered, supplied, stock in / out).
+     */
+    public function itemSummary(): void
+    {
+        authenticate();
+        $q = trim((string) qp('item', ''));
+        if (mb_strlen($q) < 2) sendError('Type at least 2 letters of the item name or code.', 400);
+        [$iw, $ip] = self::itemMatch('i', $q);
+        $where = [$iw]; $params = $ip;
+        if (qp('from')) { $where[] = 'o.orderDate>=?'; $params[] = to_date_only(qp('from')); }
+        if (qp('to'))   { $where[] = 'o.orderDate<=?'; $params[] = to_date_only(qp('to')); }
+        if (qp('engineerId')) { $where[] = 'o.engineerId=?'; $params[] = qp('engineerId'); }
+        if (qp('customerId')) { $where[] = 'o.customerId=?'; $params[] = qp('customerId'); }
+        if (in_array($f = strtoupper((string) qp('firm', '')), ['TMS', 'APJ'], true)) { $where[] = 'o.firm=?'; $params[] = $f; }
+        if (qp('brand')) { $where[] = 'i.brand=?'; $params[] = qp('brand'); }
+        $w = 'WHERE ' . implode(' AND ', $where);
+        $sup = 'CASE WHEN i.supplied=1 THEN i.quantity ELSE COALESCE(i.suppliedQty,0) END';
+        $base = "FROM `CustomerOrderItem` i JOIN `CustomerOrder` o ON o.id=i.orderId LEFT JOIN `Customer` c ON c.id=o.customerId $w";
+        $run = function (string $sql) use ($params) { $s = db()->prepare($sql); $s->execute($params); return $s->fetchAll(); };
+        $num = fn($v) => round((float) $v, 2);
+
+        $t = $run("SELECT COUNT(*) nLines, COUNT(DISTINCT o.id) orders, COUNT(DISTINCT o.customerId) customers, SUM(i.quantity) qty, SUM($sup) supplied,
+                          SUM(i.quantity*COALESCE(i.unitPrice,0)) value, SUM(i.unitPrice IS NULL) noPrice, MIN(o.orderDate) firstAt, MAX(o.orderDate) lastAt $base")[0];
+        $byUnit = array_map(fn($r) => ['unit' => $r['unit'] ?: 'Nos', 'qty' => $num($r['qty']), 'supplied' => $num($r['supplied']), 'pending' => max(0, $num($r['qty'] - $r['supplied']))],
+            $run("SELECT COALESCE(NULLIF(i.unit,''),'Nos') unit, SUM(i.quantity) qty, SUM($sup) supplied $base GROUP BY COALESCE(NULLIF(i.unit,''),'Nos') ORDER BY qty DESC"));
+        $products = array_map(fn($r) => ['itemCode' => $r['itemCode'], 'name' => $r['productName'], 'brand' => $r['brand'], 'unit' => $r['unit'] ?: 'Nos',
+                'qty' => $num($r['qty']), 'supplied' => $num($r['supplied']), 'pending' => max(0, $num($r['qty'] - $r['supplied'])), 'value' => $num($r['value']),
+                'orders' => (int) $r['orders'], 'avgRate' => $r['qty'] > 0 && $r['priced'] ? $num($r['value'] / $r['pricedQty']) : null, 'lastAt' => $r['lastAt'] ? substr($r['lastAt'], 0, 10) : null],
+            $run("SELECT i.itemCode, MAX(i.productName) productName, MAX(i.brand) brand, MAX(i.unit) unit, SUM(i.quantity) qty, SUM($sup) supplied,
+                         SUM(i.quantity*COALESCE(i.unitPrice,0)) value, SUM(i.unitPrice IS NOT NULL) priced, SUM(CASE WHEN i.unitPrice IS NOT NULL THEN i.quantity ELSE 0 END) pricedQty,
+                         COUNT(DISTINCT o.id) orders, MAX(o.orderDate) lastAt
+                  $base GROUP BY COALESCE(NULLIF(i.itemCode,''), i.productName) ORDER BY qty DESC LIMIT 25"));
+        $customers = array_map(fn($r) => ['id' => $r['customerId'], 'name' => $r['companyName'], 'qty' => $num($r['qty']), 'value' => $num($r['value']), 'orders' => (int) $r['orders']],
+            $run("SELECT o.customerId, MAX(c.companyName) companyName, SUM(i.quantity) qty, SUM(i.quantity*COALESCE(i.unitPrice,0)) value, COUNT(DISTINCT o.id) orders
+                  $base GROUP BY o.customerId ORDER BY qty DESC LIMIT 10"));
+
+        // the months: the chosen date range (at most 24 months), else the last 12
+        $toM = qp('to') ? substr(to_date_only(qp('to')), 0, 7) : date('Y-m');
+        $fromM = qp('from') ? substr(to_date_only(qp('from')), 0, 7) : date('Y-m', strtotime(date('Y-m-01') . ' -11 months'));
+        if ($fromM > $toM) $fromM = $toM;
+        $months = []; $m = $fromM;
+        while ($m <= $toM && count($months) < 24) { $months[$m] = ['month' => $m, 'orderedQty' => 0, 'orderedValue' => 0, 'orders' => 0, 'suppliedQty' => 0, 'stockIn' => 0, 'stockOut' => 0]; $m = date('Y-m', strtotime("$m-01 +1 month")); }
+        foreach ($run("SELECT DATE_FORMAT(o.orderDate,'%Y-%m') m, SUM(i.quantity) qty, SUM(i.quantity*COALESCE(i.unitPrice,0)) value, COUNT(DISTINCT o.id) orders $base GROUP BY m") as $r)
+            if (isset($months[$r['m']])) { $months[$r['m']]['orderedQty'] = $num($r['qty']); $months[$r['m']]['orderedValue'] = $num($r['value']); $months[$r['m']]['orders'] = (int) $r['orders']; }
+        foreach ($run("SELECT DATE_FORMAT(COALESCE(i.suppliedAt, o.deliveredDate, o.orderDate),'%Y-%m') m, SUM($sup) qty $base AND ($sup)>0 GROUP BY m") as $r)
+            if (isset($months[$r['m']])) $months[$r['m']]['suppliedQty'] = $num($r['qty']);
+        // stock in / out of the matching item codes (Products & Stock page)
+        $codes = array_values(array_unique(array_filter(array_map(fn($r) => (string) $r['itemCode'], $products))));
+        $stock = null;
+        try {
+            [$sw, $sp] = self::itemMatch('st', $q);
+            $sw = str_replace(['st.productName', 'st.itemCode LIKE ? OR st.brand'], ['st.itemName', 'st.itemCode LIKE ? OR st.brand'], $sw);
+            $cond = "($sw)" . ($codes ? ' OR st.itemCode IN (' . implode(',', array_fill(0, count($codes), '?')) . ')' : '');
+            $cp = array_merge($sp, $codes);
+            $s = db()->prepare("SELECT DATE_FORMAT(m.createdAt,'%Y-%m') mo, SUM(CASE WHEN m.qty>0 THEN m.qty ELSE 0 END) inQ, SUM(CASE WHEN m.qty<0 THEN -m.qty ELSE 0 END) outQ
+                                FROM `StockMovement` m JOIN `Stock` st ON st.id=m.stockId WHERE $cond GROUP BY mo");
+            $s->execute($cp);
+            foreach ($s->fetchAll() as $r) if (isset($months[$r['mo']])) { $months[$r['mo']]['stockIn'] = $num($r['inQ']); $months[$r['mo']]['stockOut'] = $num($r['outQ']); }
+            $s = db()->prepare("SELECT SUM(st.availableStock) FROM `Stock` st WHERE $cond"); $s->execute($cp);
+            $v = $s->fetchColumn(); $stock = $v === null ? null : $num($v);
+        } catch (Throwable $e) { /* no stock tables yet */ }
+
+        sendSuccess([
+            'item' => $q,
+            'totals' => ['lines' => (int) $t['nLines'], 'orders' => (int) $t['orders'], 'customers' => (int) $t['customers'], 'qty' => $num($t['qty']), 'supplied' => $num($t['supplied']),
+                         'pending' => max(0, $num($t['qty'] - $t['supplied'])), 'value' => $num($t['value']), 'linesWithoutPrice' => (int) $t['noPrice'],
+                         'firstAt' => $t['firstAt'] ? substr($t['firstAt'], 0, 10) : null, 'lastAt' => $t['lastAt'] ? substr($t['lastAt'], 0, 10) : null, 'inStock' => $stock],
+            'byUnit' => $byUnit, 'products' => $products, 'customers' => $customers, 'months' => array_values($months),
+        ]);
+    }
+
     /** Quantity supplied on a line (old lines only have the supplied tick). */
     private static function suppliedQty(array $i): float
     {
@@ -856,8 +939,13 @@ class OrderController
         if (qp('brand'))          { $where[] = 'EXISTS (SELECT 1 FROM `CustomerOrderItem` bi WHERE bi.orderId=o.id AND bi.brand=?)'; $params[] = qp('brand'); }
         if (qp('search')) {
             $like = '%' . qp('search') . '%';
-            $where[] = '(c.companyName LIKE ? OR c.contactPerson LIKE ? OR o.orderNo LIKE ? OR o.poNumber LIKE ?)';
-            array_push($params, $like, $like, $like, $like);
+            // v11.70: the search box also finds orders by an item's name or code
+            $where[] = '(c.companyName LIKE ? OR c.contactPerson LIKE ? OR o.orderNo LIKE ? OR o.poNumber LIKE ? OR EXISTS (SELECT 1 FROM `CustomerOrderItem` si WHERE si.orderId=o.id AND (si.productName LIKE ? OR si.itemCode LIKE ?)))';
+            array_push($params, $like, $like, $like, $like, $like, $like);
+        }
+        if (trim((string) qp('item', '')) !== '') {
+            [$iw, $ip] = self::itemMatch('ii', (string) qp('item'));
+            $where[] = "EXISTS (SELECT 1 FROM `CustomerOrderItem` ii WHERE ii.orderId=o.id AND $iw)"; array_push($params, ...$ip);
         }
         $w = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 

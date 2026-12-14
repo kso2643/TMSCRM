@@ -1,3 +1,37 @@
+# Update — 14 Dec: Mark present / absent by hand (with admin control), item totals and monthly movements on Orders, item search
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Three new Attendance columns (markedById, markedAt, markedReason) are added by themselves.
+
+## 1. Attendance — mark present / absent by hand
+Go to **Attendance → All employees**, then the **Mark attendance** box. Pick the day.
+- **Mark present:** for someone who forgot to punch in, or whose phone or GPS wasn't working.
+  - Type the in time and out time, plus the reason.
+  - It is saved as a normal present day, so the monthly summary and payroll count it.
+  - The row shows "Present (marked) · marked by <name> — <reason>".
+- **Mark absent** (loss of pay), **Leave…** and **Half day…** work as before.
+- **Edit / Undo:** change the times of a hand-marked day, or remove it. A day the employee punched in themselves cannot be changed or removed here.
+- **Many at once:** tick people (or **Tick all not marked**), then **Mark ticked present** or **Mark ticked absent**, with one time and one reason for all.
+- **Admin control:** the Super Admin presses **Change** on the rules line and sets:
+  - **Who can mark:** Admins and Super Admin, or Super Admin only.
+  - **How many days back** Admins can mark (default 31). Older days are locked for Admins; the Super Admin can always mark them.
+  - **Reason needed** for present and absent (on by default).
+- Sales users can never mark. A future day can't be marked present. Every mark is saved in the activity log with who did it.
+
+## 2. Orders — item totals and monthly movements
+- Type in the new **Item name / code** box on the Orders page (e.g. "APKT 1604" or "end mill 10"). Every word must match.
+- The order list shows only the orders that have that item.
+- A box above the list shows:
+  - **Totals:** ordered, supplied, pending (per unit, e.g. 20 PCS), total value, number of orders and customers, and the current stock.
+  - **Monthly movements:** for each month, the ordered qty, number of orders, order value, supplied qty, and stock in / stock out from the Stock page, plus a total row. It covers the last 12 months, or the From–To dates you pick.
+  - **Items found:** each matching item with qty, supplied, pending, average rate and value.
+  - **Top customers** for that item.
+- The other filters (dates, engineer, TMS / APJ, brand) also apply to the totals.
+
+## 3. Orders — search by item name
+- The normal **Search** box now also finds orders by an item's name or code, as well as order no., customer and PO no.
+
+---
+
 # Update — 10 Dec (second): CPC graph always on page 1 of the trial comparison PDF
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once. (This update also contains everything from the first 10 Dec update below.)

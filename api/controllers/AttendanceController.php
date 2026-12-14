@@ -24,6 +24,8 @@ class AttendanceController
                 'lateOutType' => 'VARCHAR(12) NULL', 'lateOutReason' => 'TEXT NULL', 'travelFrom' => 'VARCHAR(160) NULL', 'travelTo' => 'VARCHAR(160) NULL',
                 'outRemindedAt' => 'DATETIME NULL',
                 'odoKm' => 'DECIMAL(8,2) NULL', 'kmDiffReason' => 'TEXT NULL',
+                // v11.70: present marked by hand (forgot to punch / phone dead): who, when, why
+                'markedById' => 'VARCHAR(30) NULL', 'markedAt' => 'DATETIME NULL', 'markedReason' => 'TEXT NULL',
             ]],
             // when a point reached the server: much later than capturedAt = the phone had no network then
             'LocationPing' => ['create' => '', 'columns' => ['receivedAt' => 'DATETIME NULL']],
@@ -351,12 +353,13 @@ class AttendanceController
      */
     public function day(): void
     {
-        $auth = authenticate(); require_admin($auth);
+        $auth = authenticate(); $rules = self::gate($auth);
         new LeaveController();   // makes sure the Leave table has its newer columns
         $d = substr((string) qp('date', date('Y-m-d')), 0, 10);
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) $d = date('Y-m-d');
         $users = db()->query("SELECT id, name, role, department FROM `User` WHERE isActive=1 ORDER BY FIELD(role,'SALES_ENGINEER','SALES','MANAGER','ACCOUNTS','ADMIN','SUPER_ADMIN'), name")->fetchAll();
-        $a = db()->prepare('SELECT id, userId, checkIn, checkOut, workingHours, status FROM `Attendance` WHERE DATE(date)=?'); $a->execute([$d]);
+        $a = db()->prepare('SELECT a.id, a.userId, a.checkIn, a.checkOut, a.workingHours, a.status, a.markedById, a.markedAt, a.markedReason, m.name AS markedByName
+            FROM `Attendance` a LEFT JOIN `User` m ON m.id=a.markedById WHERE DATE(a.date)=?'); $a->execute([$d]);
         $att = []; foreach ($a->fetchAll() as $r) $att[$r['userId']] = $r;
         $l = db()->prepare("SELECT l.id, l.userId, l.leaveType, l.totalDays, l.fromDate, l.toDate, l.reason, l.isLop, l.originalType, l.status, l.convertedById, a.name AS byName
             FROM `Leave` l LEFT JOIN `User` a ON a.id=l.approvedById
@@ -369,20 +372,118 @@ class AttendanceController
             $state = $x ? ($x['originalType'] === 'ABSENT' ? 'ABSENT' : ($x['status'] === 'PENDING' ? 'LEAVE_PENDING' : ($x['leaveType'] === 'HALF_DAY' ? 'HALF_DAY' : 'ON_LEAVE'))) : 'NOT_MARKED';
             if ($r && $r['checkIn'] && !in_array($state, ['HALF_DAY'], true)) $state = $x ? $state . '+PUNCHED' : 'PRESENT';
             $rows[] = ['user' => $u, 'state' => $state,
-                'attendance' => $r ? ['checkIn' => fmt_ampm($r['checkIn']), 'checkOut' => fmt_ampm($r['checkOut']), 'workingHours' => $r['workingHours'], 'status' => $r['status']] : null,
+                'attendance' => $r ? ['id' => $r['id'], 'checkIn' => fmt_ampm($r['checkIn']), 'checkOut' => fmt_ampm($r['checkOut']), 'workingHours' => $r['workingHours'], 'status' => $r['status'],
+                    'in' => $r['checkIn'] ? substr($r['checkIn'], 11, 5) : null, 'out' => $r['checkOut'] ? substr($r['checkOut'], 11, 5) : null,
+                    'marked' => !empty($r['markedById']) ? ['by' => $r['markedByName'], 'at' => $r['markedAt'], 'reason' => $r['markedReason']] : null] : null,
                 'leave' => $x ? ['id' => $x['id'], 'type' => $x['leaveType'], 'label' => $x['originalType'] === 'ABSENT' ? 'Absent' : (LeaveController::LABELS[$x['leaveType']] ?? $x['leaveType']),
                     'days' => (float) $x['totalDays'], 'from' => substr($x['fromDate'], 0, 10), 'to' => substr($x['toDate'], 0, 10), 'reason' => $x['reason'], 'lop' => !empty($x['isLop']),
                     'status' => $x['status'], 'by' => $x['byName'], 'marked' => !empty($x['convertedById'])] : null];
         }
         $count = array_count_values(array_map(fn($r) => explode('+', $r['state'])[0], $rows));
-        sendSuccess(['date' => $d, 'rows' => $rows, 'counts' => $count]);
+        $back = (int) floor((strtotime(date('Y-m-d')) - strtotime($d)) / 86400);
+        $locked = $auth['role'] !== 'SUPER_ADMIN' && $rules['backDays'] > 0 && $back > $rules['backDays'];
+        sendSuccess(['date' => $d, 'rows' => $rows, 'counts' => $count, 'rules' => $rules, 'locked' => $locked, 'canEditRules' => $auth['role'] === 'SUPER_ADMIN']);
+    }
+
+    /* v11.70: who may mark present / absent by hand, and how far back - set by the Super Admin */
+    private const MARK_WHO = ['ADMIN' => 'Admins and Super Admin', 'SUPER_ADMIN' => 'Super Admin only'];
+    public static function markRules(): array
+    {
+        $r = ['who' => 'ADMIN', 'backDays' => 31, 'reasonRequired' => true];
+        try { $s = db()->prepare("SELECT v FROM `AppSetting` WHERE k='attendance-mark'"); $s->execute(); $v = json_decode((string) $s->fetchColumn(), true); } catch (Throwable $e) { $v = null; }
+        if (is_array($v)) {
+            if (isset($v['who']) && isset(self::MARK_WHO[$v['who']])) $r['who'] = $v['who'];
+            if (isset($v['backDays']) && is_numeric($v['backDays'])) $r['backDays'] = max(0, min(366, (int) $v['backDays']));
+            if (isset($v['reasonRequired'])) $r['reasonRequired'] = (bool) $v['reasonRequired'];
+        }
+        return $r;
+    }
+    /** Stops the request unless this user may mark attendance (and, with a date, that day is not too far back). */
+    private static function gate(array $auth, ?string $date = null): array
+    {
+        $r = self::markRules();
+        require_role($auth, $r['who']);
+        if ($date !== null && $auth['role'] !== 'SUPER_ADMIN' && $r['backDays'] > 0) {
+            $back = (int) floor((strtotime(date('Y-m-d')) - strtotime($date)) / 86400);
+            if ($back > $r['backDays']) sendError('Attendance older than ' . $r['backDays'] . ' days can only be changed by the Super Admin.', 403);
+        }
+        return $r;
+    }
+    // GET /api/attendance/mark-settings — the rules + whether this user may change them
+    public function markSettings(): void
+    {
+        $auth = authenticate(); $r = self::gate($auth);
+        sendSuccess($r + ['canEdit' => $auth['role'] === 'SUPER_ADMIN', 'whoOptions' => self::MARK_WHO]);
+    }
+    // PUT /api/attendance/mark-settings — Super Admin: { who, backDays, reasonRequired }
+    public function saveMarkSettings(): void
+    {
+        $auth = authenticate(); require_super_admin($auth);
+        $b = request_body();
+        $who = strtoupper((string) ($b['who'] ?? 'ADMIN'));
+        if (!isset(self::MARK_WHO[$who])) sendError('Choose who may mark attendance.', 400);
+        $v = ['who' => $who, 'backDays' => max(0, min(366, (int) ($b['backDays'] ?? 31))), 'reasonRequired' => !empty($b['reasonRequired'])];
+        db()->prepare('INSERT INTO `AppSetting` (k,v,updatedById,updatedAt) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedById=VALUES(updatedById), updatedAt=VALUES(updatedAt)')
+            ->execute(['attendance-mark', json_encode($v), $auth['id'], now_sql()]);
+        log_activity($auth['id'], 'ATTENDANCE_MARK_RULES', 'AppSetting', 'attendance-mark', $v);
+        sendSuccess($v, 'Saved');
+    }
+    private static function hm(string $t, string $label): string
+    {
+        $t = trim($t);
+        if (!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', $t, $m)) sendError($label . ' must be a time like 09:30.', 400);
+        return sprintf('%02d:%02d:00', (int) $m[1], (int) $m[2]);
+    }
+    /** present by hand: an attendance row with the typed times, marked by whom and why */
+    private function markPresent(array $auth, array $b, array $usr, string $d, array $rules): void
+    {
+        if ($d > date('Y-m-d')) sendError('A future day cannot be marked present.', 400);
+        $reason = trim((string) ($b['reason'] ?? ''));
+        if ($rules['reasonRequired'] && $reason === '') sendError('Write the reason (e.g. forgot to punch in, phone not working).', 400);
+        $in = self::hm((string) ($b['checkIn'] ?? '09:30'), 'In time');
+        $out = trim((string) ($b['checkOut'] ?? '')) !== '' ? self::hm((string) $b['checkOut'], 'Out time') : null;
+        if ($out !== null && $out <= $in) sendError('Out time must be after the in time.', 400);
+        $p = db()->prepare('SELECT checkIn FROM `Attendance` WHERE userId=? AND DATE(date)=? LIMIT 1'); $p->execute([$usr['id'], $d]);
+        if ($p->fetch()) sendError($usr['name'] . ' already has attendance on that day — change it there instead.', 400);
+        $ov = db()->prepare("SELECT leaveType FROM `Leave` WHERE userId=? AND status IN ('PENDING','APPROVED') AND leaveType NOT IN ('PERMISSION','HALF_DAY') AND DATE(fromDate)<=? AND DATE(toDate)>=? LIMIT 1");
+        $ov->execute([$usr['id'], $d, $d]);
+        if ($ov->fetch()) sendError($usr['name'] . ' has leave / absent on that day — undo it first.', 400);
+        $hrs = $out !== null ? round((strtotime("$d $out") - strtotime("$d $in")) / 3600, 2) : null;
+        $id = gen_id(); $now = now_sql();
+        db()->prepare("INSERT INTO `Attendance` (id,userId,date,checkIn,checkOut,workingHours,status,adminNote,approvedById,approvedAt,markedById,markedAt,markedReason,createdAt,updatedAt)
+                       VALUES (?,?,?,?,?,?,'PRESENT',?,?,?,?,?,?,?,?)")
+            ->execute([$id, $usr['id'], "$d 00:00:00", "$d $in", $out !== null ? "$d $out" : null, $hrs, 'Marked present by admin', $auth['id'], $now, $auth['id'], $now, mb_substr($reason, 0, 1000), $now, $now]);
+        log_activity($auth['id'], 'ATTENDANCE_MARKED', 'Attendance', $id, ['userId' => $usr['id'], 'kind' => 'PRESENT', 'date' => $d, 'in' => $in, 'out' => $out, 'reason' => $reason]);
+        sendSuccess(['id' => $id], $usr['name'] . ' marked present · ' . date('j M', strtotime($d)) . ' · ' . substr($in, 0, 5) . ($out ? '–' . substr($out, 0, 5) : ''), 201);
+    }
+    // PATCH /api/attendance/mark-present/:attendanceId — change the times / reason of a hand-marked present
+    public function editPresent(string $id): void
+    {
+        $auth = authenticate();
+        $s = db()->prepare('SELECT a.*, u.name FROM `Attendance` a JOIN `User` u ON u.id=a.userId WHERE a.id=?'); $s->execute([$id]);
+        $r = $s->fetch();
+        if (!$r) sendError('Not found.', 404);
+        $d = substr($r['date'], 0, 10);
+        $rules = self::gate($auth, $d);
+        if (empty($r['markedById'])) sendError('This was punched in by ' . $r['name'] . ' — only hand-marked days can be changed here.', 400);
+        $b = request_body();
+        $in = self::hm((string) ($b['checkIn'] ?? substr((string) $r['checkIn'], 11, 5)), 'In time');
+        $out = trim((string) ($b['checkOut'] ?? '')) !== '' ? self::hm((string) $b['checkOut'], 'Out time') : null;
+        if ($out !== null && $out <= $in) sendError('Out time must be after the in time.', 400);
+        $reason = trim((string) ($b['reason'] ?? $r['markedReason']));
+        if ($rules['reasonRequired'] && $reason === '') sendError('Write the reason.', 400);
+        $hrs = $out !== null ? round((strtotime("$d $out") - strtotime("$d $in")) / 3600, 2) : null;
+        db()->prepare('UPDATE `Attendance` SET checkIn=?, checkOut=?, workingHours=?, markedById=?, markedAt=?, markedReason=?, updatedAt=? WHERE id=?')
+            ->execute(["$d $in", $out !== null ? "$d $out" : null, $hrs, $auth['id'], now_sql(), mb_substr($reason, 0, 1000), now_sql(), $id]);
+        log_activity($auth['id'], 'ATTENDANCE_MARK_EDITED', 'Attendance', $id, ['in' => $in, 'out' => $out, 'reason' => $reason]);
+        sendSuccess([], 'Saved');
     }
 
     // POST /api/attendance/mark — admin: { userId, date, kind: ABSENT|CASUAL|SICK|PERSONAL|HALF_DAY, days?, reason?, lop? }
     // Saved as an approved leave so the leave page, calendar and payslip all count it (absent = loss of pay).
     public function mark(): void
     {
-        $auth = authenticate(); require_admin($auth);
+        $auth = authenticate(); self::gate($auth);
         new LeaveController();
         $b = request_body();
         $uid = trim((string) ($b['userId'] ?? ''));
@@ -391,7 +492,10 @@ class AttendanceController
         if (!$usr) sendError('Choose the employee.', 400);
         $from = substr((string) ($b['date'] ?? ''), 0, 10);
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) sendError('Choose the date.', 400);
+        $rules = self::gate($auth, $from);
         $kind = strtoupper(trim((string) ($b['kind'] ?? '')));
+        if ($kind === 'PRESENT') { $this->markPresent($auth, $b, $usr, $from, $rules); return; }
+        if ($kind === 'ABSENT' && $rules['reasonRequired'] && trim((string) ($b['reason'] ?? '')) === '') sendError('Write the reason (e.g. did not come, not informed).', 400);
         if (!in_array($kind, ['ABSENT', 'CASUAL', 'SICK', 'PERSONAL', 'HALF_DAY'], true)) sendError('Choose absent, casual / sick / personal leave or half day.', 400);
         $days = $kind === 'HALF_DAY' ? 0.5 : max(1, min(60, (int) ($b['days'] ?? 1)));
         $to = $kind === 'HALF_DAY' ? $from : date('Y-m-d', strtotime("$from +" . ((int) $days - 1) . ' days'));
@@ -418,10 +522,20 @@ class AttendanceController
     // DELETE /api/attendance/mark/:leaveId — admin: undo an absent / leave marked from this page
     public function unmark(string $id): void
     {
-        $auth = authenticate(); require_admin($auth);
-        $s = db()->prepare('SELECT id, userId, convertedById, reason FROM `Leave` WHERE id=?'); $s->execute([$id]);
+        $auth = authenticate(); self::gate($auth);
+        // v11.70: a hand-marked present
+        $p = db()->prepare('SELECT id, userId, date, markedById FROM `Attendance` WHERE id=?'); $p->execute([$id]);
+        if ($pa = $p->fetch()) {
+            self::gate($auth, substr($pa['date'], 0, 10));
+            if (empty($pa['markedById'])) sendError('This day was punched in by the employee — it cannot be removed here.', 400);
+            db()->prepare('DELETE FROM `Attendance` WHERE id=?')->execute([$id]);
+            log_activity($auth['id'], 'ATTENDANCE_UNMARKED', 'Attendance', $id, ['userId' => $pa['userId'], 'kind' => 'PRESENT']);
+            sendSuccess([], 'Removed');
+        }
+        $s = db()->prepare('SELECT id, userId, convertedById, reason, fromDate FROM `Leave` WHERE id=?'); $s->execute([$id]);
         $r = $s->fetch();
         if (!$r) sendError('Not found.', 404);
+        self::gate($auth, substr($r['fromDate'], 0, 10));
         if (empty($r['convertedById'])) sendError('This leave was applied by the employee — reject it on the Leave page instead.', 400);
         db()->prepare('DELETE FROM `Leave` WHERE id=?')->execute([$id]);
         log_activity($auth['id'], 'ATTENDANCE_UNMARKED', 'Leave', $id, ['userId' => $r['userId']]);
