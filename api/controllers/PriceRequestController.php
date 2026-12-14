@@ -749,6 +749,9 @@ $tail",
                         (float) $r['approvedPrice'], $r['category'] ?: null, $r['brand'] ?: null, now_sql(), now_sql()]);
                 db()->prepare('UPDATE `PriceRequest` SET productId=? WHERE id=?')->execute([$pid, $prId]);
             }
+            // v11.73: not straight into Stock — it waits on the Stock page for an Admin to confirm
+            if ($code !== '') stock_queue($code, (string) ($r['productName'] ?: $code), ['brand' => $r['brand'] ?: null, 'unit' => $r['unit'] ?: null, 'category' => $r['category'] ?: null,
+                'price' => $r['approvedPrice'], 'productId' => $pid, 'source' => 'PRICE_REQUEST', 'ref' => trim(($r['requestNo'] ?? '') . ' · ' . ($r['companyName'] ?? ''), ' ·'), 'by' => $r['respondedById'] ?? null]);
             if (!$pid) return;
             $net = round((float) $r['approvedPrice'] * (1 - ((float) ($r['approvedDiscount'] ?? 0)) / 100), 2);
             $snet = $r['supplierPrice'] !== null ? round((float) $r['supplierPrice'] * (1 - ((float) ($r['supplierDiscount'] ?? 0)) / 100), 2) : null;

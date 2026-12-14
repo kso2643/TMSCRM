@@ -285,7 +285,7 @@ class StockController
     private const COLS = ['Item Type','Product Master','Product Family','Product Subfamily','Item Group','Category','ItemCode','ItemName',
                           'InStock','NetPrice','Xceed-LP','EDD','RAD','Brand','Minimum Stock'];
 
-    public function __construct() { StockLedger::ensure(); }
+    public function __construct() { StockLedger::ensure(); stock_guard_schema(); }
 
     // GET /api/products/stock?search=&brand=&loc=HAND|LOCAL|STATE:<state>&status=low|out|ok&inStockOnly=
     public function index(): void
@@ -296,7 +296,7 @@ class StockController
         $itemGroup = qp('itemGroup',''); $inStockOnly = qp('inStockOnly',''); $status = qp('status',''); $loc = qp('loc','');
 
         $where=['s.isActive=1']; $params=[];
-        if($search){$like="%$search%";$where[]='(s.itemCode LIKE ? OR s.itemName LIKE ? OR s.itemGroup LIKE ? OR s.brand LIKE ? OR s.extraInfo LIKE ?)';$params=array_merge($params,[$like,$like,$like,$like,$like]);}
+        if($search){$like="%$search%";$where[]='(s.itemCode LIKE ? OR s.itemName LIKE ? OR s.itemGroup LIKE ? OR s.brand LIKE ? OR s.extraInfo LIKE ? OR s.description LIKE ?)';$params=array_merge($params,[$like,$like,$like,$like,$like,$like]);}
         if($categoryId){$where[]='s.categoryId=?';$params[]=$categoryId;}
         if($itemGroup){$where[]='s.itemGroup=?';$params[]=$itemGroup;}
         if($brand==='__none'){$where[]="(s.brand IS NULL OR s.brand='')";}
@@ -315,7 +315,8 @@ class StockController
         $total=(int)$s->fetchColumn();
         $s2=db()->prepare(
             "SELECT s.*, c.id AS cat_id,c.name AS cat_name,c.color AS cat_color,
-                    p.id AS prod_id,p.itemCode AS prod_code,p.productName,p.unit
+                    p.id AS prod_id,p.itemCode AS prod_code,p.productName,p.unit,
+                    EXISTS(SELECT 1 FROM `StockMovement` m WHERE m.stockId=s.id) AS hasHistory
              FROM `Stock` s LEFT JOIN `Category` c ON c.id=s.categoryId LEFT JOIN `Product` p ON p.id=s.productId
              $w ORDER BY s.brand IS NULL, s.brand ASC, s.itemGroup ASC, s.itemName ASC LIMIT ? OFFSET ?"
         );
@@ -396,7 +397,7 @@ class StockController
         $places=[]; // column order: Hand, Local cities, states
         foreach($lv as $l){ foreach(array_keys($l['local']) as $c) $places['L:'.$c]=true; foreach(array_keys($l['states']) as $c) $places['S:'.$c]=true; }
         ksort($places);
-        $head=array_merge(['Item code','Item name','Item group','Hand stock'],array_map(fn($k)=>substr($k,0,2)==='L:'?'Local - '.(substr($k,2)?:'(no city)'):substr($k,2),array_keys($places)),['Total','Min','Net price','Value']);
+        $head=array_merge(['Item code','Item name','Description','Item group','Hand stock'],array_map(fn($k)=>substr($k,0,2)==='L:'?'Local - '.(substr($k,2)?:'(no city)'):substr($k,2),array_keys($places)),['Total','Min','Net price','Value']);
         $byBrand=[];
         foreach($rows as $r) $byBrand[trim((string)$r['brand'])?:'No brand'][]=$r;
         $sum=$wb->addSheet('Brand-wise');
@@ -404,7 +405,7 @@ class StockController
         $wb->addRow($sum,['Brand','Items','Hand stock','Local stock','State stock','Total qty','Value (Rs)','Low','Out'],'header');
         $line=function($r) use ($lv,$places){
             $l=$lv[$r['id']]??['HAND'=>0,'local'=>[],'states'=>[]];
-            $cells=[$r['itemCode'],$r['itemName'],$r['itemGroup'],(float)$l['HAND']];
+            $cells=[$r['itemCode'],$r['itemName'],(string)($r['description']??''),$r['itemGroup'],(float)$l['HAND']];
             foreach(array_keys($places) as $k) $cells[]=(float)(substr($k,0,2)==='L:'?($l['local'][substr($k,2)]??0):($l['states'][substr($k,2)]??0));
             return array_merge($cells,[(float)$r['availableStock'],(float)$r['minimumStock'],(float)$r['netPrice'],round(max(0,(float)$r['availableStock'])*(float)$r['netPrice'],2)]);
         };
@@ -415,7 +416,7 @@ class StockController
                 if((float)$r['availableStock']<=0) $out++; elseif((float)$r['minimumStock']>0&&(float)$r['availableStock']<=(float)$r['minimumStock']) $low++; }
             $wb->addRow($sum,[$brand,count($items),$h,$lo,$st,$tot,round($val,2),$low,$out]);
             $sh=$wb->addSheet(mb_substr(preg_replace('/[\[\]\*\?\/\\\\:]/','-',$brand),0,31));
-            $wb->setWidths($sh,array_merge([20,34,14,12],array_fill(0,count($places),13),[10,8,11,12]));
+            $wb->setWidths($sh,array_merge([20,34,40,14,12],array_fill(0,count($places),13),[10,8,11,12]));
             $wb->addRow($sh,$head,'header',28);
             foreach($items as $r) $wb->addRow($sh,$line($r));
             $wb->freeze($sh,1);
@@ -423,6 +424,141 @@ class StockController
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Disposition: attachment; filename="stock-brand-wise-'.date('Y-m-d').'.xlsx"');
         echo $wb->output(); exit;
+    }
+
+    /* ── v11.73: items waiting for confirmation, duplicates, code & description list ── */
+    private const SRC_LABEL=['PRICE_REQUEST'=>'Price request','QUOTATION'=>'Quotation','ORDER'=>'Order','PURCHASE_ORDER'=>'Purchase order','PRODUCT'=>'Products page','OTHER'=>'Other page'];
+
+    /** A code added to stock by hand → its waiting entry (if any) is done. */
+    private static function closePending(string $code, string $stockId, ?string $uid): void
+    {
+        try { db()->prepare("UPDATE `StockPending` SET status='ADDED', stockId=?, decidedById=?, decidedAt=?, note=COALESCE(note,'Added on the Stock page') WHERE codeKey=? AND status='PENDING'")
+                  ->execute([$stockId,$uid,now_sql(),stock_code_key($code)]); } catch(Throwable $e) {}
+    }
+
+    // GET /api/products/stock/pending?status=PENDING|ADDED|REJECTED
+    public function pending(): void
+    {
+        $auth=authenticate();
+        $st=strtoupper((string)qp('status','PENDING')); if(!in_array($st,['PENDING','ADDED','REJECTED'],true)) $st='PENDING';
+        $s=db()->prepare("SELECT p.*, u.name AS requestedByName, d.name AS decidedByName, k.itemCode AS stockCode, k.itemName AS stockName
+                          FROM `StockPending` p LEFT JOIN `User` u ON u.id=p.requestedById LEFT JOIN `User` d ON d.id=p.decidedById LEFT JOIN `Stock` k ON k.id=p.stockId
+                          WHERE p.status=? ORDER BY ".($st==='PENDING'?'p.createdAt DESC':'p.decidedAt DESC')." LIMIT 300");
+        $s->execute([$st]);
+        $rows=array_map(function($r){
+            $r['price']=$r['price']===null?null:(float)$r['price']; $r['times']=(int)$r['times'];
+            $r['sources']=json_decode((string)$r['sources'],true)?:[];
+            $r['sourceLabel']=self::SRC_LABEL[$r['source']]??$r['source'];
+            $r['duplicate']=$r['status']==='PENDING'?stock_find_duplicate($r['itemCode'],$r['itemName'],$r['brand']):null;
+            return $r;
+        },$s->fetchAll());
+        $c=db()->query("SELECT status, COUNT(*) n FROM `StockPending` GROUP BY status")->fetchAll(PDO::FETCH_KEY_PAIR);
+        sendSuccess(['items'=>$rows,'counts'=>['PENDING'=>(int)($c['PENDING']??0),'ADDED'=>(int)($c['ADDED']??0),'REJECTED'=>(int)($c['REJECTED']??0)],
+                     'canDecide'=>(ROLE_LEVELS[$auth['role']]??0)>=ROLE_LEVELS['ADMIN']]);
+    }
+
+    private function pendingRow(string $id): array
+    {
+        $s=db()->prepare('SELECT * FROM `StockPending` WHERE id=?'); $s->execute([$id]); $p=$s->fetch();
+        if(!$p) sendError('Not found.',404);
+        if($p['status']!=='PENDING') sendError('Already decided — '.strtolower($p['status']).'.',400);
+        return $p;
+    }
+
+    // POST /api/products/stock/pending/:id/add — { itemCode, itemName, brand, description (needed), itemGroup, minimumStock, netPrice }
+    public function pendingAdd(string $id): void
+    {
+        $auth=authenticate(); require_admin($auth);
+        $p=$this->pendingRow($id); $b=request_body();
+        $code=strtoupper(trim((string)($b['itemCode']??$p['itemCode'])));
+        $name=trim((string)($b['itemName']??$p['itemName']));
+        $brand=trim((string)($b['brand']??$p['brand']??''))?:null;
+        $desc=trim((string)($b['description']??$p['description']??''));
+        if($code===''||$name==='') sendError('Item code and item name are needed.',400);
+        if($desc==='') sendError('Write a description before adding it to stock (what it is, size / grade, where it is used).',400);
+        stock_refuse_duplicate($code,$name,$brand);
+        $pid=$p['productId'];
+        if($code!==strtoupper($p['itemCode'])||!$pid){ $reg=product_register($code,$name,['brand'=>$brand,'unit'=>$p['unit'],'category'=>$p['category'],'stock'=>'none']); $pid=$reg['id']?:$pid; }
+        $sid=stock_insert_confirmed(['itemCode'=>$code,'itemName'=>$name,'brand'=>$brand,'description'=>$desc,'itemGroup'=>$b['itemGroup']??null,
+            'minimumStock'=>$b['minimumStock']??null,'netPrice'=>($b['netPrice']??'')!==''?$b['netPrice']:$p['price'],'productId'=>null],$auth['id'],$p['source']);
+        if($pid){ try{ db()->prepare('UPDATE `Stock` SET productId=? WHERE id=?')->execute([$pid,$sid]); }catch(Throwable $e){} }
+        db()->prepare("UPDATE `StockPending` SET status='ADDED', stockId=?, itemCode=?, itemName=?, brand=?, description=?, decidedById=?, decidedAt=?, note=? WHERE id=?")
+            ->execute([$sid,$code,$name,$brand,$desc,$auth['id'],now_sql(),'Added to stock',$id]);
+        log_activity($auth['id'],'STOCK_ITEM_CONFIRMED','Stock',$sid,['code'=>$code,'from'=>$p['source'],'ref'=>$p['sourceRef']]);
+        $this->sendOne($sid,"$code added to stock",201);
+    }
+
+    // POST /api/products/stock/pending/:id/link — { stockId } it is the same as an item already in stock
+    public function pendingLink(string $id): void
+    {
+        $auth=authenticate(); require_admin($auth);
+        $p=$this->pendingRow($id); $b=request_body();
+        $s=db()->prepare('SELECT id,itemCode,productId FROM `Stock` WHERE id=?'); $s->execute([(string)($b['stockId']??'')]); $st=$s->fetch();
+        if(!$st) sendError('Choose the stock item it is the same as.',400);
+        if($p['productId']&&!$st['productId']){ try{ db()->prepare('UPDATE `Stock` SET productId=? WHERE id=?')->execute([$p['productId'],$st['id']]); }catch(Throwable $e){} }
+        db()->prepare("UPDATE `StockPending` SET status='ADDED', stockId=?, decidedById=?, decidedAt=?, note=? WHERE id=?")
+            ->execute([$st['id'],$auth['id'],now_sql(),'Same as '.$st['itemCode'].' (already in stock)',$id]);
+        log_activity($auth['id'],'STOCK_ITEM_LINKED','Stock',$st['id'],['pending'=>$p['itemCode']]);
+        sendSuccess([],$p['itemCode'].' is the same as '.$st['itemCode'].' — nothing new added');
+    }
+
+    // POST /api/products/stock/pending/:id/reject — { note } not a stock item
+    public function pendingReject(string $id): void
+    {
+        $auth=authenticate(); require_admin($auth);
+        $p=$this->pendingRow($id); $b=request_body();
+        db()->prepare("UPDATE `StockPending` SET status='REJECTED', decidedById=?, decidedAt=?, note=? WHERE id=?")
+            ->execute([$auth['id'],now_sql(),mb_substr(trim((string)($b['note']??''))?:'Not a stock item',0,500),$id]);
+        log_activity($auth['id'],'STOCK_ITEM_REJECTED','StockPending',$id,['code'=>$p['itemCode']]);
+        sendSuccess([],$p['itemCode'].' will not be added to stock');
+    }
+
+    // POST /api/products/stock/pending/:id/reopen — an added-by-mistake "not a stock item" goes back to waiting
+    public function pendingReopen(string $id): void
+    {
+        $auth=authenticate(); require_admin($auth);
+        $s=db()->prepare("UPDATE `StockPending` SET status='PENDING', decidedById=NULL, decidedAt=NULL, note=NULL WHERE id=? AND status='REJECTED'"); $s->execute([$id]);
+        if(!$s->rowCount()) sendError('Only items marked "not a stock item" can be asked again.',400);
+        sendSuccess([],'Back on the waiting list');
+    }
+
+    // GET /api/products/stock/duplicates — items already in stock that look like the same item
+    public function duplicates(): void
+    {
+        authenticate();
+        $rows=db()->query('SELECT id,itemCode,itemName,brand,availableStock,description FROM `Stock` WHERE isActive=1 ORDER BY itemCode')->fetchAll();
+        $by=[];
+        foreach($rows as $r){ $by['c:'.stock_code_key($r['itemCode'])][]=$r; $nk=stock_name_key($r['itemName']); $bk=stock_name_key($r['brand']); if($nk!==''&&$bk!=='') $by['n:'.$bk.'|'.$nk][]=$r; }
+        $groups=[]; $seen=[];
+        foreach($by as $k=>$list){
+            if(count($list)<2) continue;
+            $ids=array_column($list,'id'); sort($ids); $sig=implode(',',$ids); if(isset($seen[$sig])) continue; $seen[$sig]=1;
+            $groups[]=['why'=>$k[0]==='c'?'Same code (written differently)':'Same brand and name, different code',
+                       'items'=>array_map(fn($r)=>['id'=>$r['id'],'itemCode'=>$r['itemCode'],'itemName'=>$r['itemName'],'brand'=>$r['brand'],'qty'=>(float)$r['availableStock'],'description'=>$r['description']],$list)];
+        }
+        sendSuccess(['groups'=>$groups]);
+    }
+
+    // GET /api/products/stock/catalogue?brand=&search= — brand-wise, item-code-wise descriptions
+    public function catalogue(): void
+    {
+        authenticate();
+        $w=['s.isActive=1']; $p=[];
+        if(($b=qp('brand',''))!==''){ if($b==='__none') $w[]="(s.brand IS NULL OR s.brand='')"; else { $w[]='s.brand=?'; $p[]=$b; } }
+        if(($q=trim((string)qp('search','')))!==''){ $w[]='(s.itemCode LIKE ? OR s.itemName LIKE ? OR s.description LIKE ? OR s.brand LIKE ?)'; array_push($p,"%$q%","%$q%","%$q%","%$q%"); }
+        if(qp('missing')==='1') $w[]="(s.description IS NULL OR s.description='')";
+        $s=db()->prepare("SELECT s.id,s.itemCode,s.itemName,s.brand,s.itemGroup,s.description,s.availableStock,s.netPrice,s.addedFrom,s.confirmedAt,u.name AS confirmedByName, p.unit
+                          FROM `Stock` s LEFT JOIN `User` u ON u.id=s.confirmedById LEFT JOIN `Product` p ON p.id=s.productId
+                          WHERE ".implode(' AND ',$w)." ORDER BY COALESCE(NULLIF(TRIM(s.brand),''),'~'), s.itemCode");
+        $s->execute($p);
+        $out=[]; $missing=0;
+        foreach($s->fetchAll() as $r){
+            $k=trim((string)$r['brand']);
+            if(!$r['description']) $missing++;
+            $out[$k]['brand']=$k; $out[$k]['items'][]=['id'=>$r['id'],'itemCode'=>$r['itemCode'],'itemName'=>$r['itemName'],'itemGroup'=>$r['itemGroup'],'description'=>$r['description'],
+                'unit'=>$r['unit'],'qty'=>(float)$r['availableStock'],'netPrice'=>(float)$r['netPrice'],'addedFrom'=>$r['addedFrom'],'confirmedAt'=>$r['confirmedAt'],'confirmedBy'=>$r['confirmedByName']];
+        }
+        sendSuccess(['brands'=>array_values($out),'missingDescriptions'=>$missing]);
     }
 
     // GET /api/products/stock/alerts
@@ -574,6 +710,8 @@ class StockController
                     $categoryId=null;
                     if($ig){ $ms=db()->prepare('SELECT categoryId FROM `ItemGroupMapping` WHERE itemGroup=? LIMIT 1'); $ms->execute([$ig]); $mp=$ms->fetch(); $categoryId=$mp?$mp['categoryId']:null; }
                     $es=db()->prepare('SELECT id FROM `Stock` WHERE itemCode=? LIMIT 1');$es->execute([$itemCode]);$ex=$es->fetch();
+                    if(!$ex&&($dk=stock_find_duplicate($itemCode,null,null))) $ex=['id'=>$dk['id']];   // v11.73: "APKT 1604" = "APKT1604"
+                    if(!$ex) $data0=['addedFrom'=>'UPLOAD','confirmedById'=>$auth['id'],'confirmedAt'=>now_sql()];
                     $data=['lastUpdated'=>now_sql()];
                     $set=function($k,$v) use (&$data){ if($v!==null&&$v!=='') $data[$k]=$v; };
                     $set('itemName',$get($row,'itemName')); $set('itemType',$get($row,'itemType'));
@@ -593,7 +731,7 @@ class StockController
                         if(!isset($seen[$itemCode])) $updated++;
                     } else {
                         $sid=gen_id();
-                        $data+=['itemName'=>$itemCode,'itemType'=>'Regular'];
+                        $data+=['itemName'=>$itemCode,'itemType'=>'Regular']+($data0??[]);
                         $cols=array_merge(['id','itemCode','isActive','updatedAt'],array_keys($data));
                         $vals=array_merge([$sid,$itemCode,1,now_sql()],array_values($data));
                         db()->prepare('INSERT INTO `Stock` ('.implode(',',$cols).') VALUES ('.implode(',',array_fill(0,count($cols),'?')).')')->execute($vals);
@@ -706,15 +844,16 @@ class StockController
         if(!$id){
             $name=trim((string)($b['itemName']??''));
             if($name==='') sendError('New item code — enter the item name too.',400);
-            $id=gen_id();
-            db()->prepare('INSERT INTO `Stock` (id,itemCode,itemName,itemType,brand,itemGroup,minimumStock,netPrice,isActive,lastUpdated,updatedAt) VALUES (?,?,?,?,?,?,?,?,1,?,?)')
-               ->execute([$id,$code,mb_substr($name,0,255),'Regular',mb_substr(trim((string)($b['brand']??'')),0,100)?:null,trim((string)($b['itemGroup']??''))?:null,
-                          is_numeric($b['minimumStock']??null)?(float)$b['minimumStock']:0,is_numeric($b['netPrice']??null)?(float)$b['netPrice']:0,now_sql(),now_sql()]);
+            if(trim((string)($b['description']??''))==='') sendError('New item — write a short description too (what it is, size / grade).',400);
+            stock_refuse_duplicate($code,$name,$b['brand']??null);
+            $id=stock_insert_confirmed(['itemCode'=>$code,'itemName'=>$name,'brand'=>$b['brand']??null,'itemGroup'=>$b['itemGroup']??null,'description'=>$b['description'],
+                                        'minimumStock'=>$b['minimumStock']??null,'netPrice'=>$b['netPrice']??null],$auth['id'],'STOCK_PAGE');
+            self::closePending($code,$id,$auth['id']);
             $created=true;
         } elseif(trim((string)($b['brand']??''))!==''){
             db()->prepare('UPDATE `Stock` SET brand=?, isActive=1 WHERE id=?')->execute([mb_substr(trim($b['brand']),0,100),$id]);
         }
-        if($created) product_register($code,(string)$b['itemName'],['brand'=>$b['brand']??null,'price'=>$b['netPrice']??null]);   // new item → Products too
+        if($created) product_register($code,(string)$b['itemName'],['brand'=>$b['brand']??null,'price'=>$b['netPrice']??null,'stock'=>'none']);   // new item → Products too
         $q=(float)$b['quantity']; $note=trim((string)($b['note']??''))?:'Added by hand';
         if(($b['mode']??'add')==='set') StockLedger::setLevel($id,$lt,$ls,$q,'ADJUST',$auth['id'],null,$note);
         else StockLedger::addLevel($id,$lt,$ls,$q,'ADJUST',$auth['id'],null,$note);
@@ -729,12 +868,13 @@ class StockController
         $b=request_body();
         $data=$this->parseBody($b);
         if(!$data['itemCode']||!($data['itemName']??'')) sendError('Item code and item name are required.',400);
-        $s=db()->prepare('SELECT id FROM `Stock` WHERE itemCode=? LIMIT 1');$s->execute([$data['itemCode']]);
-        if($s->fetch()) sendError('An item with this code already exists.',409);
+        if(!$data['description']) sendError('Write a short description of the item (what it is, size / grade).',400);
+        stock_refuse_duplicate($data['itemCode'],$data['itemName'],$data['brand']);   // v11.73: no duplicates
         $id=gen_id();
-        db()->prepare('INSERT INTO `Stock` (id,itemCode,itemName,itemType,productMaster,productFamily,productSubfamily,itemGroup,categoryCode,categoryId,brand,availableStock,reservedStock,minimumStock,netPrice,xceedLp,edd,rad,location,isActive,lastUpdated,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,1,?,?)')
-           ->execute([$id,$data['itemCode'],$data['itemName'],$data['itemType'],$data['productMaster'],$data['productFamily'],$data['productSubfamily'],$data['itemGroup'],$data['categoryCode'],$data['categoryId'],$data['brand'],$data['minimumStock']??0,$data['netPrice']??0,$data['xceedLp']??0,$data['edd'],$data['rad'],$data['location'],now_sql(),now_sql()]);
-        product_register($data['itemCode'],(string)$data['itemName'],['brand'=>$data['brand']??null,'price'=>$data['netPrice']??null]);   // also in Products
+        db()->prepare('INSERT INTO `Stock` (id,itemCode,itemName,itemType,productMaster,productFamily,productSubfamily,itemGroup,categoryCode,categoryId,brand,description,availableStock,reservedStock,minimumStock,netPrice,xceedLp,edd,rad,location,isActive,addedFrom,confirmedById,confirmedAt,lastUpdated,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?,1,?,?,?,?,?)')
+           ->execute([$id,$data['itemCode'],$data['itemName'],$data['itemType'],$data['productMaster'],$data['productFamily'],$data['productSubfamily'],$data['itemGroup'],$data['categoryCode'],$data['categoryId'],$data['brand'],$data['description'],$data['minimumStock']??0,$data['netPrice']??0,$data['xceedLp']??0,$data['edd'],$data['rad'],$data['location'],'STOCK_PAGE',$auth['id'],now_sql(),now_sql(),now_sql()]);
+        product_register($data['itemCode'],(string)$data['itemName'],['brand'=>$data['brand']??null,'price'=>$data['netPrice']??null,'stock'=>'none']);   // also in Products
+        self::closePending($data['itemCode'],$id,$auth['id']);
         // Opening quantity goes to the chosen place (Hand stock by default).
         if(!empty($data['availableStock'])){
             [$lt,$ls]=StockLedger::location($b['locType']??'HAND',$b['state']??'');
@@ -751,8 +891,18 @@ class StockController
         $data=$this->parseBody($b);
         unset($data['availableStock'],$data['reservedStock']);
         if(!array_key_exists('brand',$b)) unset($data['brand']);
+        if(!array_key_exists('description',$b)) unset($data['description']);
+        // v11.73: correct the item — no duplicates; the code can be corrected while it has no stock history
+        $cur=db()->prepare('SELECT itemCode,itemName,brand FROM `Stock` WHERE id=?'); $cur->execute([$id]); $old=$cur->fetch();
+        if(!$old) sendError('Stock item not found.',404);
+        if(!empty($data['itemCode'])&&$data['itemCode']!==$old['itemCode']){
+            $mv=db()->prepare('SELECT COUNT(*) FROM `StockMovement` WHERE stockId=?'); $mv->execute([$id]);
+            if((int)$mv->fetchColumn()>0) sendError('The code of an item with stock history cannot be changed — add the right code as a new item and move the quantity.',400);
+        } else unset($data['itemCode']);
+        if(isset($data['itemName'])&&$data['itemName']==='') sendError('The item name cannot be empty.',400);
+        stock_refuse_duplicate($data['itemCode']??$old['itemCode'],$data['itemName']??$old['itemName'],array_key_exists('brand',$data)?$data['brand']:$old['brand'],$id);
         $sets=[];$params=[];
-        foreach($data as $k=>$v){if($v!==null||in_array($k,['edd','rad','location','categoryId','brand'])){$sets[]="$k=?";$params[]=$v;}}
+        foreach($data as $k=>$v){if($v!==null||in_array($k,['edd','rad','location','categoryId','brand','description'])){$sets[]="$k=?";$params[]=$v;}}
         $sets[]='lastUpdated=?';$params[]=now_sql();
         $sets[]='updatedAt=?';$params[]=now_sql();
         $params[]=$id;
@@ -803,7 +953,8 @@ class StockController
 
     private function sendOne(string $id, string $msg, int $code=200): void
     {
-        $s=db()->prepare('SELECT s.*, c.id AS cat_id,c.name AS cat_name,c.color AS cat_color, p.id AS prod_id,p.itemCode AS prod_code,p.productName,p.unit
+        $s=db()->prepare('SELECT s.*, c.id AS cat_id,c.name AS cat_name,c.color AS cat_color, p.id AS prod_id,p.itemCode AS prod_code,p.productName,p.unit,
+                          EXISTS(SELECT 1 FROM `StockMovement` m WHERE m.stockId=s.id) AS hasHistory
                           FROM `Stock` s LEFT JOIN `Category` c ON c.id=s.categoryId LEFT JOIN `Product` p ON p.id=s.productId WHERE s.id=? LIMIT 1');
         $s->execute([$id]); $r=$s->fetch();
         sendSuccess(['stock'=>$this->shape($r,StockLedger::levels([$id])[$id]??null,StockLedger::reserved([$id])[$id]??0)],$msg,$code);
@@ -830,12 +981,14 @@ class StockController
             'edd'=>trim($b['edd']??'')?:null,
             'rad'=>trim($b['rad']??'')?:null,
             'location'=>trim($b['location']??'')?:null,
+            'description'=>trim((string)($b['description']??''))?:null,
         ];
     }
 
     private function shape(array $r, ?array $lv = null, float $reserved = 0): array
     {
         $r['isActive']=(bool)$r['isActive'];
+        $r['hasHistory']=!empty($r['hasHistory']);
         $r['availableStock']=(float)$r['availableStock'];
         $r['netPrice']=(float)$r['netPrice'];
         $r['xceedLp']=(float)$r['xceedLp'];

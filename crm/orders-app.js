@@ -307,19 +307,24 @@
           var nameI = el('input', { class: INPUT, 'data-ci-name': it.id, value: it.productName || '', style: 'min-width:14rem' });
           var brandI = el('input', { class: INPUT, 'data-ci-brand': it.id, placeholder: 'Brand', value: it.brand || '', style: 'min-width:7rem' });
           var catI = el('input', { class: INPUT, 'data-ci-cat': it.id, placeholder: 'Category', value: it.category || '', style: 'min-width:7rem' });
+          // v11.73: a description is needed; Admins can add it to Stock straight away, otherwise it waits on the Stock page
+          var descI = el('input', { class: INPUT, 'data-ci-desc': it.id, placeholder: 'Description — what it is, size / grade', style: 'min-width:14rem' });
+          var stockC = el('input', { type: 'checkbox', 'data-ci-stock': it.id });
+          var adminNow = ['ADMIN', 'SUPER_ADMIN'].indexOf((currentUser() || {}).role) !== -1;
           var go = el('button', { class: 'btn-primary btn-sm', type: 'button', 'data-ci-confirm': it.id, onclick: function () {
             if (!nameI.value.trim()) { alert('Enter the product name.'); return; }
+            if (!descI.value.trim()) { alert('Write a short description of the item.'); descI.focus(); return; }
             go.disabled = true;
             api('PATCH', '/orders/' + encodeURIComponent(it.orderId) + '/items/' + encodeURIComponent(it.id) + '/confirm',
-              { itemCode: codeI.value.trim(), productName: nameI.value.trim(), brand: brandI.value.trim(), category: catI.value.trim(), unit: it.unit || '' })
+              { itemCode: codeI.value.trim(), productName: nameI.value.trim(), brand: brandI.value.trim(), category: catI.value.trim(), unit: it.unit || '', description: descI.value.trim(), addToStock: stockC.checked })
               .then(function (j) { showFlash(j.message || 'Confirmed'); loadPending(); load(); })
               .catch(function (e) { alert(e.message); go.disabled = false; });
-          } }, [ic('check'), ' Confirm & add to Stock']);
+          } }, [ic('check'), ' Confirm']);
           tb.appendChild(el('tr', { class: 'table-row', 'data-ci-row': it.id }, [
             el('td', { class: 'px-3 py-2 whitespace-nowrap' }, [el('span', { class: 'ox-no', text: it.orderNo || '—' }), el('div', { class: 'text-xs text-muted', text: (it.companyName || '') + (it.engineerName ? ' · ' + it.engineerName : '') })]),
-            el('td', { class: 'px-3 py-2' }, [codeI]), el('td', { class: 'px-3 py-2' }, [nameI]), el('td', { class: 'px-3 py-2' }, [brandI]), el('td', { class: 'px-3 py-2' }, [catI]),
+            el('td', { class: 'px-3 py-2' }, [codeI]), el('td', { class: 'px-3 py-2' }, [nameI, el('div', { style: 'margin-top:.3rem' }, [descI])]), el('td', { class: 'px-3 py-2' }, [brandI]), el('td', { class: 'px-3 py-2' }, [catI]),
             el('td', { class: 'px-3 py-2 text-right whitespace-nowrap', text: fmtQty(it.quantity) + (it.unit ? ' ' + it.unit : '') }),
-            el('td', { class: 'px-3 py-2' }, [go])
+            el('td', { class: 'px-3 py-2' }, [go, adminNow ? el('label', { class: 'text-xs text-muted', style: 'display:flex;gap:.3rem;align-items:center;margin-top:.35rem;white-space:nowrap' }, [stockC, 'Add to Stock now']) : null])
           ]));
         });
         // v11.59: a one-line bar (open it to confirm) — the long list used to push the orders off the page
@@ -328,10 +333,10 @@
           el('summary', { class: 'px-4 py-3', style: 'background:#fffbeb;cursor:pointer;list-style:none;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap' }, [
             el('span', { style: 'display:inline-flex;align-items:center;justify-content:center;min-width:1.7rem;height:1.7rem;border-radius:999px;background:#f59e0b;color:#fff;font-weight:800;font-size:.8rem;padding:0 .4rem', text: String(rows.length) }),
             el('b', { text: 'new item' + (rows.length === 1 ? '' : 's') + ' typed in on orders — confirm the code' }),
-            el('span', { class: 'text-xs text-muted', text: 'Check the item code, then confirm: only then it goes into Products and Stock.' }),
+            el('span', { class: 'text-xs text-muted', text: 'Check / correct the item, write a description, then confirm: it goes into Products, and waits on the Stock page until an Admin adds it to stock (or tick "Add to Stock now").' }),
             el('span', { class: 'ox-confirm-toggle', style: 'margin-left:auto;font-weight:600;color:#b45309;font-size:.85rem' })]),
           el('div', { class: 'overflow-x-auto' }, [el('table', { class: 'w-full text-sm' }, [
-            el('thead', {}, [el('tr', {}, ['Order', 'Item code', 'Product / description', 'Brand', 'Category', 'Qty', ''].map(function (h) { return el('th', { class: 'table-head px-3 py-2 text-left', text: h }); }))]), tb])])
+            el('thead', {}, [el('tr', {}, ['Order', 'Item code', 'Product name + description', 'Brand', 'Category', 'Qty', ''].map(function (h) { return el('th', { class: 'table-head px-3 py-2 text-left', text: h }); }))]), tb])])
         ]);
         function tg() { det.querySelector('.ox-confirm-toggle').textContent = det.open ? 'Hide ▲' : 'Show ▼'; }
         det.open = wasOpen || rows.length <= 2 || location.hash === '#confirm-items';

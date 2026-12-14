@@ -105,6 +105,15 @@
       '.st-check input{border:1px solid #99f6e4;border-radius:.45rem;padding:.3rem .55rem;font-size:.82rem;min-width:220px;background:#fff;color:inherit}',
       '.st-check.done{background:#f0fdf4;border-color:#bbf7d0;color:#166534}.dark .st-check{background:#042f2e;border-color:#115e59;color:#99f6e4}',
       '.st-vtabs{display:flex;align-items:center;gap:.25rem;border-bottom:1px solid #e2e8f0;margin-bottom:.75rem}.dark .st-vtabs{border-color:#334155}',
+      /* v11.73: waiting for confirmation / duplicates / descriptions */
+      '.st-pendbox{margin-bottom:.9rem;border:1px solid #fcd34d !important}.st-pendbox>summary{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.75rem 1rem;background:#fffbeb;cursor:pointer;list-style:none;border-radius:.75rem .75rem 0 0}',
+      '.dark .st-pendbox>summary{background:rgba(245,158,11,.12)}.st-pcount{display:inline-flex;align-items:center;justify-content:center;min-width:1.7rem;height:1.7rem;border-radius:999px;background:#f59e0b;color:#fff;font-weight:800;font-size:.8rem;padding:0 .4rem}',
+      '.st-ptabs{display:flex;gap:.25rem;padding:0 .75rem;border-bottom:1px solid #e2e8f0}.st-pend td{vertical-align:top}.st-pend input,.st-pend textarea{border:1px solid #cbd5e1;border-radius:.45rem;padding:.3rem .45rem;font:inherit;font-size:.82rem;background:#fff;color:#0f172a}',
+      '.dark .st-pend input,.dark .st-pend textarea{background:#0f172a;color:#e2e8f0;border-color:#475569}.st-pacts{display:flex;flex-direction:column;gap:.3rem;align-items:stretch;min-width:9.5rem}',
+      '.st-src{display:inline-block;font-size:.7rem;font-weight:700;padding:.1rem .45rem;border-radius:999px;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}',
+      '.st-dupnote{font-size:.75rem;color:#b45309;margin-top:.25rem;font-weight:600}.st-desc{font-size:.74rem;color:#475569;margin-top:.15rem;white-space:pre-line}.dark .st-desc{color:#94a3b8}',
+      '.st-dupbox{margin-bottom:.9rem;border:1px solid #fca5a5 !important}.st-dupbox>summary{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.65rem 1rem;background:#fef2f2;cursor:pointer;list-style:none;color:#991b1b}',
+      '.dark .st-dupbox>summary{background:rgba(239,68,68,.12);color:#fca5a5}.st-descgrp{margin-bottom:.8rem}.st-descgrp-h{display:flex;gap:.6rem;align-items:center;padding:.6rem .9rem;border-bottom:1px solid #e2e8f0}',
       '.st-vtab{padding:.55rem 1rem;font-size:.88rem;font-weight:600;color:#64748b;background:none;border:none;border-bottom:2px solid transparent;cursor:pointer}',
       '.st-vtab.on{color:#1e3a8a;border-bottom-color:#1e3a8a}.dark .st-vtab.on{color:#93c5fd;border-bottom-color:#93c5fd}',
       '.st-brand-row{cursor:pointer}.st-brand-row td{vertical-align:middle}.st-brand-row.open td{background:#f8fafc}.dark .st-brand-row.open td{background:#0f172a}',
@@ -162,6 +171,7 @@
   var canCheck = ['SUPER_ADMIN', 'ADMIN', 'MANAGER'].indexOf(me().role) !== -1;
   var f = { search: '', brand: '', loc: '', status: '', inStock: false };
   var view = 'items', brands = null, openBrands = {}, brandItems = {}, brandSearch = '';
+  var pend = null, pendTab = 'PENDING', dups = [], cat = null, catQ = '', catBrand = '', catMissing = false;   // v11.73
   try { if (localStorage.getItem('crm_stock_view') === 'brands') view = 'brands'; } catch (e) {}
 
   function field(label, input, req, wide) {
@@ -350,8 +360,9 @@
     var group = el('input', { id: 'st-add-group', placeholder: 'e.g. Insert, Drill' });
     var min = el('input', { id: 'st-add-min', type: 'number', step: 'any', min: '0', placeholder: '0' });
     var price = el('input', { id: 'st-add-price', type: 'number', step: 'any', min: '0', placeholder: '0' });
+    var desc = el('textarea', { id: 'st-add-desc', rows: '2', placeholder: 'What it is — size / grade / where it is used' });
     var newBox = el('div', { class: 'st-grid', style: 'display:none;margin-top:.7rem' }, [field('Item name', name, true), field('Brand', el('div', {}, [brand, bl])),
-      field('Item group', group), field('Minimum stock', min), field('Net price (₹)', price)]);
+      field('Item group', group), field('Minimum stock', min), field('Net price (₹)', price), field('Description', desc, true, true)]);
     var loc = locPicker('HAND');
     var mode = el('select', { id: 'st-add-mode' }, [el('option', { value: 'add', text: 'Add to what is there' }), el('option', { value: 'set', text: 'Set the quantity to' })]);
     var q = el('input', { type: 'number', step: 'any', id: 'st-add-qty' });
@@ -386,12 +397,13 @@
       var l = loc.get();
       if (!code.value.trim()) return msg.appendChild(el('div', { class: 'st-err', text: 'Enter the item code.' }));
       if (!match && !name.value.trim()) return msg.appendChild(el('div', { class: 'st-err', text: 'New item code — enter the item name too.' }));
+      if (!match && !desc.value.trim()) return msg.appendChild(el('div', { class: 'st-err', text: 'New item — write a short description too.' }));
       if (l.locType === 'STATE' && !l.state) return msg.appendChild(el('div', { class: 'st-err', text: 'Choose the state.' }));
       if (l.locType === 'LOCAL' && !l.state) return msg.appendChild(el('div', { class: 'st-err', text: 'Enter the city.' }));
       if (q.value === '') return msg.appendChild(el('div', { class: 'st-err', text: 'Enter the quantity.' }));
       save.disabled = true;
       api('POST', '/products/stock/entry', { itemCode: code.value.trim(), itemName: name.value.trim(), brand: match ? '' : brand.value.trim(), itemGroup: group.value.trim(),
-        minimumStock: min.value, netPrice: price.value, locType: l.locType, state: l.state, quantity: Number(q.value), mode: mode.value, note: note.value.trim() })
+        minimumStock: min.value, netPrice: price.value, description: desc.value.trim(), locType: l.locType, state: l.state, quantity: Number(q.value), mode: mode.value, note: note.value.trim() })
         .then(function (j) { d.close(); toast(j.message); loadAll(); })
         .catch(function (e) { save.disabled = false; msg.appendChild(el('div', { class: 'st-err', text: e.message })); });
     };
@@ -404,11 +416,12 @@
     var brand = inp('brand', { list: 'st-brands2' });
     var dl = el('datalist', { id: 'st-brands2' }, ((meta && meta.suggestedBrands) || []).map(function (b) { return el('option', { value: b }); }));
     var fields = [
-      field('Item code', inp('itemCode', it ? { disabled: true } : {}), true), field('Item name', inp('itemName'), true),
+      field('Item code', inp('itemCode', it && it.hasHistory ? { disabled: true, title: 'This item has stock history — its code cannot change' } : {}), true), field('Item name', inp('itemName'), true),
       field('Brand', el('div', {}, [brand, dl])), field('Item group', inp('itemGroup')), field('Category code', inp('categoryCode')),
       field('Minimum stock (reminder level)', inp('minimumStock', { type: 'number', step: 'any', min: '0' })),
       field('Net price (₹)', inp('netPrice', { type: 'number', step: 'any', min: '0' })), field('Xceed-LP (₹)', inp('xceedLp', { type: 'number', step: 'any', min: '0' })),
-      field('EDD', inp('edd')), field('RAD', inp('rad'))
+      field('EDD', inp('edd')), field('RAD', inp('rad')),
+      field('Description', (function () { var t = el('textarea', { 'data-k': 'description', id: 'st-item-desc', rows: '2', placeholder: 'What it is — size / grade / where it is used' }); t.value = v.description || ''; return t; })(), !it, true)
     ];
     var loc = null, open = null;
     if (!it) {
@@ -429,8 +442,9 @@
       var body = {};
       d.box.querySelectorAll('[data-k]').forEach(function (i) { body[i.getAttribute('data-k')] = i.value.trim(); });
       if (!it && (!body.itemCode || !body.itemName)) return msg.appendChild(el('div', { class: 'st-err', text: 'Item code and item name are required.' }));
+      if (!it && !body.description) return msg.appendChild(el('div', { class: 'st-err', text: 'Write a short description of the item.' }));
       if (loc) { var l = loc.get(); body.locType = l.locType; body.state = l.state; if (body.availableStock && l.locType === 'STATE' && !l.state) return msg.appendChild(el('div', { class: 'st-err', text: 'Choose the state for the opening quantity.' })); }
-      if (it) delete body.itemCode;
+      if (it && (it.hasHistory || body.itemCode === it.itemCode)) delete body.itemCode;
       save.disabled = true;
       (it ? api('PUT', '/products/stock/' + it.id, body) : api('POST', '/products/stock', body))
         .then(function (j) { d.close(); toast(j.message); loadAll(); })
@@ -558,7 +572,8 @@
         canEdit ? el('button', { class: 'st-btn sm ico', title: 'Edit item', 'aria-label': 'Edit ' + it.itemCode, text: '✎', onclick: function () { itemDialog(it); } }) : null
       ]);
       return el('tr', { 'data-code': it.itemCode }, [
-        el('td', { class: 'l item' }, [el('div', { style: 'font-weight:600', text: it.itemCode }), el('div', { class: 'sub', text: it.itemName + (it.itemGroup ? ' · ' + it.itemGroup : '') }), it.extraInfo ? el('div', { class: 'sub', style: 'font-size:.7rem;max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', title: it.extraInfo, text: it.extraInfo }) : null]),
+        el('td', { class: 'l item' }, [el('div', { style: 'font-weight:600', text: it.itemCode }), el('div', { class: 'sub', text: it.itemName + (it.itemGroup ? ' · ' + it.itemGroup : '') }),
+          it.description ? el('div', { class: 'sub st-desc', 'data-desc': it.itemCode, text: it.description }) : null, it.extraInfo ? el('div', { class: 'sub', style: 'font-size:.7rem;max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', title: it.extraInfo, text: it.extraInfo }) : null]),
         el('td', { class: 'l' }, [el('span', { class: 'st-brand' + (it.brand ? '' : ' none'), text: it.brand || '—' })]),
         num(it.handStock, 'loc')
       ].concat(locals.map(function (c) { return num((it.localByCity || {})[c], 'loc'); })).concat(states.map(function (s) { return num((it.stateStock || {})[s], 'loc'); })).concat([
@@ -608,8 +623,8 @@
           canEdit ? el('button', { class: 'st-btn pri', id: 'st-upload', text: '⬆ Upload stock', onclick: uploadDialog }) : null
         ])
       ]),
-      checkBar(), remindBar(), tiles(), viewTabs(),
-      view === 'brands' ? brandView() : el('div', {}, [filters(), el('div', { class: 'st-card', id: 'st-list' }, [table()])])
+      pendingPanel(), dupPanel(), checkBar(), remindBar(), tiles(), viewTabs(),
+      view === 'brands' ? brandView() : view === 'desc' ? descView() : el('div', {}, [filters(), el('div', { class: 'st-card', id: 'st-list' }, [table()])])
     ]));
   }
 
@@ -619,11 +634,11 @@
       return el('button', { class: 'st-vtab' + (view === key ? ' on' : ''), 'data-view': key, text: label, onclick: function () {
         if (view === key) return;
         view = key; try { localStorage.setItem('crm_stock_view', key); } catch (e) {}
-        if (key === 'brands' && !brands) loadBrands(); else render();
+        if (key === 'brands' && !brands) loadBrands(); else if (key === 'desc') loadCatalogue(); else render();
       } });
     }
-    return el('div', { class: 'st-vtabs' }, [tab('items', 'All items'), tab('brands', 'Brand-wise'),
-      view === 'brands' ? el('button', { class: 'st-btn sm', id: 'st-brand-xlsx', style: 'margin-left:auto', text: '⬇ Brand-wise Excel', onclick: function () {
+    return el('div', { class: 'st-vtabs' }, [tab('items', 'All items'), tab('brands', 'Brand-wise'), tab('desc', '📖 Code & description'),
+      view === 'brands' || view === 'desc' ? el('button', { class: 'st-btn sm', id: 'st-brand-xlsx', style: 'margin-left:auto', text: '⬇ Brand-wise Excel', onclick: function () {
         download('/products/stock/brands/export', 'stock-brand-wise.xlsx').catch(function (e) { toast(e.message, 'err'); }); } }) : null]);
   }
 
@@ -694,7 +709,7 @@
       el('thead', {}, [el('tr', {}, ['Item', 'Hand', 'Local (by city)', 'Other states', 'Total', 'Min', 'Status', ''].map(function (h, i) { return el('th', { class: i === 0 || i === 2 || i === 3 ? 'l' : '', text: h }); }))]),
       el('tbody', {}, list.map(function (it) {
         return el('tr', { 'data-code': it.itemCode }, [
-          el('td', { class: 'l' }, [el('div', { style: 'font-weight:600', text: it.itemCode }), el('div', { class: 'sub', text: it.itemName })]),
+          el('td', { class: 'l' }, [el('div', { style: 'font-weight:600', text: it.itemCode }), el('div', { class: 'sub', text: it.itemName }), it.description ? el('div', { class: 'sub st-desc', text: it.description }) : null]),
           el('td', { class: it.handStock ? (it.handStock < 0 ? 'neg' : '') : 'zero', text: qty(it.handStock) }),
           el('td', { class: 'l', text: placesText(it.localByCity) || '—' }),
           el('td', { class: 'l', text: placesText(it.stateStock) || '—' }),
@@ -707,6 +722,144 @@
         ]);
       }))
     ]);
+  }
+
+
+  /* ── v11.73: items from other pages wait here until an Admin adds them (with a description) ── */
+  var SRC = { PRICE_REQUEST: ['Price request', '#7c3aed'], QUOTATION: ['Quotation', '#0369a1'], ORDER: ['Order', '#b45309'], PURCHASE_ORDER: ['Purchase order', '#0f766e'], PRODUCT: ['Products page', '#475569'], OTHER: ['Other', '#64748b'] };
+  function reloadPending(tab) {
+    if (tab) pendTab = tab;
+    return api('GET', '/products/stock/pending?status=' + pendTab).then(function (j) { pend = j.data; var p = document.getElementById('st-pending'); if (p) p.replaceWith(pendingPanel()); }).catch(function (e) { toast(e.message, 'err'); });
+  }
+  function pendingPanel() {
+    if (!pend) return null;
+    var c = pend.counts || {};
+    if (!c.PENDING && !c.ADDED && !c.REJECTED) return null;
+    var open = pendTab !== 'PENDING' || c.PENDING > 0;
+    var tabsEl = el('div', { class: 'st-ptabs' }, [['PENDING', 'Waiting (' + (c.PENDING || 0) + ')'], ['ADDED', 'Added (' + (c.ADDED || 0) + ')'], ['REJECTED', 'Not stock items (' + (c.REJECTED || 0) + ')']].map(function (t) {
+      return el('button', { class: 'st-vtab' + (pendTab === t[0] ? ' on' : ''), 'data-ptab': t[0], text: t[1], onclick: function () { reloadPending(t[0]); } });
+    }));
+    var body = el('div', { class: 'st-tw' });
+    var list = pend.items || [];
+    if (!list.length) body.appendChild(el('div', { class: 'st-empty', text: pendTab === 'PENDING' ? 'Nothing waiting — every new item has been decided.' : 'None yet.' }));
+    else if (pendTab === 'PENDING') {
+      body.appendChild(el('table', { class: 'st-table st-pend', id: 'st-pend-table' }, [
+        el('thead', {}, [el('tr', {}, ['From', 'Item code', 'Item name + description', 'Brand', 'Min stock', ''].map(function (h, i) { return el('th', { class: i < 4 ? 'l' : '', text: h }); }))]),
+        el('tbody', {}, list.map(function (p) {
+          var src = SRC[p.source] || SRC.OTHER;
+          var ic = el('input', { 'data-p-code': p.id, value: p.itemCode, style: 'width:9.5rem' });
+          var nm = el('input', { 'data-p-name': p.id, value: p.itemName, style: 'width:100%;min-width:13rem' });
+          var ds = el('textarea', { 'data-p-desc': p.id, rows: '2', placeholder: 'Description (needed) — what it is, size / grade, where used', style: 'width:100%;min-width:13rem;margin-top:.3rem' }); ds.value = p.description || '';
+          var br = el('input', { 'data-p-brand': p.id, value: p.brand || '', list: 'st-brands-p', style: 'width:8rem' });
+          var mn = el('input', { 'data-p-min': p.id, type: 'number', min: '0', step: 'any', placeholder: '0', style: 'width:5rem' });
+          var err = el('div', { class: 'st-err', 'data-p-err': p.id, style: 'display:none' });
+          ds.addEventListener('input', function () { err.style.display = 'none'; });
+          function fail(e) { err.style.display = ''; err.textContent = e.message; }
+          var acts = el('div', { class: 'st-pacts' });
+          if (pend.canDecide) {
+            acts.appendChild(el('button', { class: 'st-btn pri sm', 'data-p-add': p.id, text: '✓ Add to stock', onclick: function () {
+              err.style.display = 'none';
+              if (!ds.value.trim()) { fail({ message: 'Write the description first.' }); ds.focus(); return; }
+              api('POST', '/products/stock/pending/' + p.id + '/add', { itemCode: ic.value.trim(), itemName: nm.value.trim(), brand: br.value.trim(), description: ds.value.trim(), minimumStock: mn.value })
+                .then(function (j) { toast(j.message); loadAll(); }).catch(fail);
+            } }));
+            if (p.duplicate) acts.appendChild(el('button', { class: 'st-btn sm', 'data-p-link': p.id, title: 'It is the same item — nothing new is added', text: '= Same as ' + p.duplicate.itemCode, onclick: function () {
+              api('POST', '/products/stock/pending/' + p.id + '/link', { stockId: p.duplicate.id }).then(function (j) { toast(j.message); loadAll(); }).catch(fail);
+            } }));
+            else acts.appendChild(el('button', { class: 'st-btn sm', 'data-p-same': p.id, text: '= Same as…', title: 'It is an item already in stock under another code', onclick: function () {
+              var q2 = prompt('Item code (or name) of the stock item it is the same as:'); if (!q2) return;
+              api('GET', '/products/stock?limit=5&search=' + encodeURIComponent(q2.trim())).then(function (j) {
+                var l2 = Array.isArray(j.data) ? j.data : (j.data.items || []);
+                var hit = l2.filter(function (x) { return x.itemCode.toUpperCase() === q2.trim().toUpperCase(); })[0] || l2[0];
+                if (!hit) throw new Error('No stock item matches "' + q2 + '".');
+                if (!confirm(p.itemCode + ' is the same as ' + hit.itemCode + ' — ' + hit.itemName + '?')) return;
+                return api('POST', '/products/stock/pending/' + p.id + '/link', { stockId: hit.id }).then(function (j2) { toast(j2.message); loadAll(); });
+              }).catch(fail);
+            } }));
+            acts.appendChild(el('button', { class: 'st-btn sm', style: 'color:#b91c1c', 'data-p-reject': p.id, text: '✕ Not a stock item', onclick: function () {
+              var note = prompt('Why is ' + p.itemCode + ' not a stock item? (e.g. special item, bought for one order only)', 'Bought for the order only — not kept in stock');
+              if (note === null) return;
+              api('POST', '/products/stock/pending/' + p.id + '/reject', { note: note }).then(function (j) { toast(j.message); reloadPending(); }).catch(fail);
+            } }));
+          }
+          return el('tr', { 'data-pending': p.itemCode }, [
+            el('td', { class: 'l' }, [el('span', { class: 'st-src', style: '--c:' + src[1], text: src[0] }),
+              el('div', { class: 'sub', text: (p.sources || []).slice(-3).map(function (x) { return String(x).replace(/^[A-Z_]+ ?/, ''); }).filter(Boolean).join(' · ') }),
+              el('div', { class: 'sub', text: (p.requestedByName ? p.requestedByName + ' · ' : '') + when(p.createdAt) + (p.times > 1 ? ' · asked ' + p.times + '×' : '') })]),
+            el('td', { class: 'l' }, [ic]),
+            el('td', { class: 'l' }, [nm, ds, p.duplicate ? el('div', { class: 'st-dupnote', 'data-p-dup': p.id, text: '⚠ Looks like ' + p.duplicate.itemCode + ' — ' + p.duplicate.itemName + (p.duplicate.brand ? ' (' + p.duplicate.brand + ')' : '') + ' already in stock' }) : null, err]),
+            el('td', { class: 'l' }, [br]), el('td', {}, [mn]), el('td', {}, [acts])]);
+        }))]));
+      body.appendChild(el('datalist', { id: 'st-brands-p' }, ((meta && meta.suggestedBrands) || []).map(function (b) { return el('option', { value: b }); })));
+    } else {
+      body.appendChild(el('table', { class: 'st-table', id: 'st-pend-done' }, [
+        el('thead', {}, [el('tr', {}, ['Item', 'From', pendTab === 'ADDED' ? 'In stock as' : 'Why', 'Decided by', ''].map(function (h) { return el('th', { class: 'l', text: h }); }))]),
+        el('tbody', {}, list.map(function (p) {
+          var src = SRC[p.source] || SRC.OTHER;
+          return el('tr', {}, [
+            el('td', { class: 'l' }, [el('b', { text: p.itemCode }), el('div', { class: 'sub', text: p.itemName }), p.description ? el('div', { class: 'sub st-desc', text: p.description }) : null]),
+            el('td', { class: 'l' }, [el('span', { class: 'st-src', style: '--c:' + src[1], text: src[0] }), el('div', { class: 'sub', text: p.sourceRef || '' })]),
+            el('td', { class: 'l', text: pendTab === 'ADDED' ? (p.stockCode ? p.stockCode + ' — ' + p.stockName : '') + (p.note ? ' · ' + p.note : '') : (p.note || '') }),
+            el('td', { class: 'l', text: (p.decidedByName || '') + ' · ' + when(p.decidedAt) }),
+            el('td', {}, [pendTab === 'REJECTED' && pend.canDecide ? el('button', { class: 'st-btn sm', 'data-p-reopen': p.id, text: '↺ Ask again', onclick: function () {
+              api('POST', '/products/stock/pending/' + p.id + '/reopen', {}).then(function (j) { toast(j.message); reloadPending('PENDING'); }).catch(function (e) { toast(e.message, 'err'); });
+            } }) : null])]);
+        }))]));
+    }
+    var det = el('details', { class: 'st-card st-pendbox', id: 'st-pending' }, [
+      el('summary', {}, [el('span', { class: 'st-pcount', text: String(c.PENDING || 0) }),
+        el('b', { text: 'Waiting for stock confirmation' }),
+        el('span', { class: 'hint', style: 'margin:0', text: 'New items from price requests, quotations, orders and purchase orders are not put in stock by themselves. Check / correct each one, write a description, then add it — or mark it "not a stock item".' })]),
+      tabsEl, body]);
+    det.open = open;
+    return det;
+  }
+  /* items already in stock that look like the same item */
+  function dupPanel() {
+    if (!dups || !dups.length) return null;
+    return el('details', { class: 'st-card st-dupbox', id: 'st-dups' }, [
+      el('summary', {}, [el('b', { text: '⚠ ' + dups.length + ' possible duplicate' + (dups.length === 1 ? '' : 's') + ' in stock' }), el('span', { class: 'hint', style: 'margin:0', text: 'Same code written differently, or same brand + name. Correct one of them (✎) or delete the extra one.' })]),
+      el('div', { class: 'st-tw' }, [el('table', { class: 'st-table' }, [el('tbody', {}, dups.map(function (g) {
+        return el('tr', { 'data-dup-group': '' }, [el('td', { class: 'l', style: 'width:14rem', text: g.why }), el('td', { class: 'l' }, g.items.map(function (x) {
+          return el('div', { style: 'display:flex;gap:.5rem;align-items:center;margin:.15rem 0' }, [el('b', { text: x.itemCode }), el('span', { class: 'sub', text: x.itemName + (x.brand ? ' · ' + x.brand : '') + ' · qty ' + qty(x.qty) }),
+            canEdit ? el('button', { class: 'st-btn sm ico', title: 'Edit ' + x.itemCode, text: '✎', onclick: function () { api('GET', '/products/stock?limit=5&search=' + encodeURIComponent(x.itemCode)).then(function (j) { var l = Array.isArray(j.data) ? j.data : j.data.items; itemDialog(l.filter(function (y) { return y.id === x.id; })[0] || l[0]); }); } }) : null]);
+        }))]);
+      }))])])]);
+  }
+  /* brand-wise, item-code-wise descriptions */
+  function loadCatalogue() {
+    var q = '?search=' + encodeURIComponent(catQ) + (catBrand ? '&brand=' + encodeURIComponent(catBrand) : '') + (catMissing ? '&missing=1' : '');
+    return api('GET', '/products/stock/catalogue' + q).then(function (j) { cat = j.data; if (view === 'desc') { var b = document.getElementById('st-desc-body'); if (b) b.replaceWith(descBody()); else render(); } }).catch(function (e) { toast(e.message, 'err'); });
+  }
+  function descView() {
+    var search = el('input', { type: 'search', id: 'st-desc-search', placeholder: 'Search code, name, description…', value: catQ });
+    var t; search.addEventListener('input', function () { clearTimeout(t); t = setTimeout(function () { catQ = search.value.trim(); loadCatalogue(); }, 300); });
+    var brand = el('select', { id: 'st-desc-brand' }, [el('option', { value: '', text: 'All brands' })].concat(((meta && meta.brands) || []).map(function (b) { return el('option', { value: b, text: b }); })).concat([el('option', { value: '__none', text: 'No brand' })]));
+    brand.value = catBrand; brand.onchange = function () { catBrand = brand.value; loadCatalogue(); };
+    var miss = el('input', { type: 'checkbox', id: 'st-desc-missing' }); miss.checked = catMissing; miss.onchange = function () { catMissing = miss.checked; loadCatalogue(); };
+    return el('div', {}, [el('div', { class: 'st-filters' }, [search, brand, el('label', { class: 'hint', style: 'margin:0;display:flex;gap:.35rem;align-items:center' }, [miss, 'Only items without a description'])]), descBody()]);
+  }
+  function descBody() {
+    if (!cat) return el('div', { class: 'st-card', id: 'st-desc-body' }, [el('div', { class: 'st-empty', text: 'Loading…' })]);
+    var box = el('div', { id: 'st-desc-body' });
+    if (cat.missingDescriptions) box.appendChild(el('p', { class: 'hint', id: 'st-desc-missing-n', text: '⚠ ' + cat.missingDescriptions + ' item' + (cat.missingDescriptions === 1 ? '' : 's') + ' here without a description — click ✎ to write one.' }));
+    if (!cat.brands.length) box.appendChild(el('div', { class: 'st-card' }, [el('div', { class: 'st-empty', text: 'No items match.' })]));
+    cat.brands.forEach(function (b) {
+      box.appendChild(el('div', { class: 'st-card st-descgrp', 'data-desc-brand': b.brand || '__none' }, [
+        el('div', { class: 'st-descgrp-h' }, [el('span', { class: 'st-brand' + (b.brand ? '' : ' none'), text: b.brand || 'No brand' }), el('span', { class: 'hint', style: 'margin:0', text: b.items.length + ' item' + (b.items.length === 1 ? '' : 's') })]),
+        el('div', { class: 'st-tw' }, [el('table', { class: 'st-table' }, [
+          el('thead', {}, [el('tr', {}, ['Item code', 'Item name', 'Description', 'Qty', 'Net price', 'Added', ''].map(function (h, i) { return el('th', { class: i < 3 || i === 5 ? 'l' : '', text: h }); }))]),
+          el('tbody', {}, b.items.map(function (x) {
+            return el('tr', { 'data-desc-row': x.itemCode }, [el('td', { class: 'l', style: 'font-weight:600;white-space:nowrap', text: x.itemCode }), el('td', { class: 'l', text: x.itemName }),
+              el('td', { class: 'l' + (x.description ? '' : ' zero'), style: 'min-width:16rem', text: x.description || '— no description —' }),
+              el('td', { text: qty(x.qty) + (x.unit ? ' ' + x.unit : '') }), el('td', { text: x.netPrice ? money(x.netPrice) : '—' }),
+              el('td', { class: 'l sub', style: 'white-space:nowrap', text: x.confirmedBy ? x.confirmedBy + ' · ' + String(x.confirmedAt || '').slice(0, 10) : '' }),
+              el('td', {}, [canEdit ? el('button', { class: 'st-btn sm ico', 'data-desc-edit': x.itemCode, title: 'Edit ' + x.itemCode, text: '✎', onclick: function () {
+                api('GET', '/products/stock?limit=5&search=' + encodeURIComponent(x.itemCode)).then(function (j) { var l = Array.isArray(j.data) ? j.data : j.data.items; itemDialog(l.filter(function (y) { return y.id === x.id; })[0] || l[0]); });
+              } }) : null])]);
+          }))])])]));
+    });
+    return box;
   }
 
   function itemsQuery() {
@@ -722,11 +875,13 @@
   }
   function loadAll() {
     return Promise.all([api('GET', '/products/stock/meta'), api('GET', '/products/stock/stats'), api('GET', '/products/stock/alerts').catch(function () { return { data: null }; }),
-      api('GET', '/products/stock' + itemsQuery()), api('GET', '/products/stock/check').catch(function () { return { data: null }; })]).then(function (r) {
-      meta = r[0].data; stats = r[1].data; alerts = r[2].data; check = r[4].data;
+      api('GET', '/products/stock' + itemsQuery()), api('GET', '/products/stock/check').catch(function () { return { data: null }; }),
+      api('GET', '/products/stock/pending?status=' + pendTab).catch(function () { return { data: null }; }), api('GET', '/products/stock/duplicates').catch(function () { return { data: null }; })]).then(function (r) {
+      meta = r[0].data; stats = r[1].data; alerts = r[2].data; check = r[4].data; pend = r[5].data; dups = (r[6].data && r[6].data.groups) || [];
       var d = r[3].data; items = Array.isArray(d) ? d : (d && (d.items || d.data)) || [];
       brands = null; brandItems = {};
       if (view === 'brands') { loadBrands(); return; }
+      if (view === 'desc') { loadCatalogue(); return; }
       var keep = document.activeElement && document.activeElement.id === 'st-search';
       render();
       if (keep) { var s = document.getElementById('st-search'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }

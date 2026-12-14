@@ -65,6 +65,7 @@ require __DIR__ . '/includes/SchemaGuard.php';
 require __DIR__ . '/includes/ColumnGuess.php';
 require __DIR__ . '/includes/XlsxWriter.php';
 require __DIR__ . '/includes/XlsxReader.php';
+require __DIR__ . '/includes/StockGuard.php';   // v11.73: stock confirmation queue + no duplicates
 require __DIR__ . '/includes/ProductRegistry.php';  // new products typed anywhere → Products + Stock
 require __DIR__ . '/includes/StyledXlsxWriter.php';
 require __DIR__ . '/includes/SimplePdf.php';
@@ -211,6 +212,8 @@ $c1 = $segs[1] ?? '';
 $c2 = $segs[2] ?? '';
 $c3 = $segs[3] ?? '';
 $c4 = $segs[4] ?? '';
+// v11.73: the stock-confirmation table / columns exist before any page that can add items opens a transaction
+if ($method !== 'GET' && in_array($c0, ['products', 'orders', 'price-requests', 'purchase-orders', 'vendors', 'quotations', 'backup'], true)) { try { stock_guard_schema(); } catch (Throwable $e) {} }
 
 // Page access set by the Super Admin: refuse writes the user's level does not allow.
 PageAccess::guard($method, $segs);
@@ -316,6 +319,13 @@ try {
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'brands' && $c3 === ''       => $sc->brands(),
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'brands' && $c3 === 'export' => $sc->brandsExport(),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'entry'    => $sc->entry(),
+            $method === 'GET'   && $c1 === 'stock' && $c2 === 'pending' && $c3 === ''          => $sc->pending(),
+            $method === 'POST'  && $c1 === 'stock' && $c2 === 'pending' && $c4 === 'add'       => $sc->pendingAdd($c3),
+            $method === 'POST'  && $c1 === 'stock' && $c2 === 'pending' && $c4 === 'link'      => $sc->pendingLink($c3),
+            $method === 'POST'  && $c1 === 'stock' && $c2 === 'pending' && $c4 === 'reject'    => $sc->pendingReject($c3),
+            $method === 'POST'  && $c1 === 'stock' && $c2 === 'pending' && $c4 === 'reopen'    => $sc->pendingReopen($c3),
+            $method === 'GET'   && $c1 === 'stock' && $c2 === 'duplicates'                     => $sc->duplicates(),
+            $method === 'GET'   && $c1 === 'stock' && $c2 === 'catalogue'                      => $sc->catalogue(),
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'check'    => $sc->checkStatus(),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'check'    => $sc->checkDone(),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'count'    => $sc->count(),

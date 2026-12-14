@@ -290,7 +290,8 @@ $tail"],
     {
         db()->prepare('DELETE FROM `PurchaseOrderItem` WHERE poId=?')->execute([$id]);
         $ins = db()->prepare('INSERT INTO `PurchaseOrderItem` (id,poId,sortOrder,itemCode,description,brand,quantity,unit,unitPrice,discount,netPrice,totalPrice,delivery,customerName) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        foreach ($items as $it) if ($it['itemCode']) product_register($it['itemCode'], (string) ($it['description'] ?: $it['itemCode']), ['brand' => $it['brand'], 'unit' => $it['unit']]);
+        $pn = db()->prepare('SELECT poNumber FROM `PurchaseOrder` WHERE id=?'); $pn->execute([$id]); $poNo = (string) $pn->fetchColumn();
+        foreach ($items as $it) if ($it['itemCode']) product_register($it['itemCode'], (string) ($it['description'] ?: $it['itemCode']), ['brand' => $it['brand'], 'unit' => $it['unit'], 'source' => 'PURCHASE_ORDER', 'ref' => $poNo]);
         foreach ($items as $k => $it) $ins->execute([gen_id(), $id, $k + 1, $it['itemCode'], $it['description'], $it['brand'], $it['quantity'], $it['unit'], $it['unitPrice'], $it['discount'], $it['netPrice'], $it['totalPrice'], $it['delivery'], $it['customerName']]);
     }
 

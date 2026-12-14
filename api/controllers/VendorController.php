@@ -583,6 +583,7 @@ $tail"],
         if (!$lines) sendError('Add at least one item with its quantity.', 400);
         $recv = to_date_only($b['receivedDate'] ?? '') ?: date('Y-m-d');
         $id = gen_id();
+        stock_guard_schema();   // table / column changes must happen before the transaction
         db()->beginTransaction();
         try {
             $no = $this->nextInwardNo();
@@ -592,6 +593,7 @@ $tail"],
                 // find or create the stock item
                 $s = db()->prepare('SELECT id, itemName, brand FROM `Stock` WHERE itemCode=? LIMIT 1'); $s->execute([$l['itemCode']]);
                 $st = $s->fetch();
+                if (!$st && ($dk = stock_find_duplicate($l['itemCode'], null, null))) $st = ['id' => $dk['id'], 'itemName' => $dk['itemName'], 'brand' => $dk['brand']];   // v11.73: same code written differently
                 $info = null;
                 if (!$l['productName'] || !$l['brand']) {
                     $p = db()->prepare('SELECT productName, brand FROM `Product` WHERE itemCode=? LIMIT 1'); $p->execute([$l['itemCode']]); $info = $p->fetch() ?: null;
@@ -600,9 +602,10 @@ $tail"],
                 $l['productName'] = $l['productName'] ?: ($st['itemName'] ?? null) ?: ($info['productName'] ?? null) ?: $l['itemCode'];
                 $l['brand'] = $l['brand'] ?: ($st['brand'] ?? null) ?: ($info['brand'] ?? null);
                 if (!$st) {
-                    $sid = gen_id();
-                    db()->prepare('INSERT INTO `Stock` (id,itemCode,itemName,itemType,brand,minimumStock,netPrice,isActive,lastUpdated,updatedAt) VALUES (?,?,?,?,?,0,?,1,?,?)')
-                        ->execute([$sid, $l['itemCode'], mb_substr($l['productName'], 0, 255), 'Regular', $l['brand'], $l['rate'] ?? 0, now_sql(), now_sql()]);
+                    $sid = stock_insert_confirmed(['itemCode' => $l['itemCode'], 'itemName' => $l['productName'], 'brand' => $l['brand'], 'netPrice' => $l['rate'] ?? 0,
+                        'description' => 'Received from ' . $supplier], $auth['id'], 'INWARD');   // goods received = confirmed
+                    try { db()->prepare("UPDATE `StockPending` SET status='ADDED', stockId=?, decidedById=?, decidedAt=?, note='Received from supplier' WHERE codeKey=? AND status='PENDING'")
+                        ->execute([$sid, $auth['id'], now_sql(), stock_code_key($l['itemCode'])]); } catch (Throwable $e) {}
                 } else {
                     $sid = $st['id'];
                     db()->prepare('UPDATE `Stock` SET isActive=1 WHERE id=?')->execute([$sid]);

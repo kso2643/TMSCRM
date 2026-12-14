@@ -9,7 +9,10 @@
  * - The item code is the key (case-insensitive). An existing product is reused
  *   (empty brand / unit / category are filled in, nothing is overwritten).
  * - No code (or "MANUAL") → matched by name, else a code MAN-0001, MAN-0002… is given.
- * - A Stock row (0 Nos, linked to the product) is created when the code is not in stock yet.
+ * - v11.73: Stock is NOT filled from here any more. A code not in stock waits on the Stock page
+ *   ("waiting for confirmation") until an Admin adds it with a description, links it to an
+ *   existing item or says it is not a stock item. ['stock' => 'direct'] (Stock page itself)
+ *   keeps the old behaviour of creating the Stock row.
  * Failures never block the order / quotation being saved.
  */
 function product_register(?string $code, string $name, array $x = []): array
@@ -48,11 +51,15 @@ function product_register(?string $code, string $name, array $x = []): array
         }
         $s = $pdo->prepare('SELECT id, productId FROM `Stock` WHERE itemCode=? LIMIT 1'); $s->execute([$code]);
         $st = $s->fetch();
-        if (!$st) {
+        $mode = $x['stock'] ?? 'queue';
+        if (!$st && $mode === 'direct') {
             $pdo->prepare('INSERT INTO `Stock` (id,itemCode,itemName,itemType,productId,brand,availableStock,reservedStock,minimumStock,netPrice,isActive,lastUpdated,updatedAt) VALUES (?,?,?,?,?,?,0,0,0,?,1,?,?)')
                 ->execute([gen_id(), mb_substr($code, 0, 100), mb_substr($name, 0, 255), 'Regular', $pid, $brand, is_numeric($x['price'] ?? null) ? (float) $x['price'] : 0, $now, $now]);
-        } elseif (!$st['productId']) {
-            $pdo->prepare('UPDATE `Stock` SET productId=? WHERE id=?')->execute([$pid, $st['id']]);
+        } elseif (!$st && $mode === 'queue') {
+            stock_queue($code, $name, ['brand' => $brand, 'unit' => $unit, 'category' => $cat, 'price' => $x['price'] ?? null, 'description' => $x['description'] ?? null,
+                                       'productId' => $pid, 'source' => $x['source'] ?? 'OTHER', 'ref' => $x['ref'] ?? null, 'by' => $x['by'] ?? null]);
+        } elseif ($st && !$st['productId']) {
+            try { $pdo->prepare('UPDATE `Stock` SET productId=? WHERE id=?')->execute([$pid, $st['id']]); } catch (Throwable $e) {}
         }
         return ['id' => $pid, 'itemCode' => $code];
     } catch (Throwable $e) {

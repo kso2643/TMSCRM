@@ -1,3 +1,42 @@
+# Update — 14 Dec (fourth): Stock confirmation, descriptions, no duplicates, code & description list
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+- One new file: `api/includes/StockGuard.php`.
+- One new table (StockPending) and four Stock columns (description, addedFrom, confirmedById, confirmedAt) are added by themselves.
+
+## 1. Nothing goes into Stock by itself any more
+- **What waits:** new item codes from **price requests** (when approved), **quotations**, **orders**, **purchase orders** and the **Products** page still go into Products. They no longer go into Stock.
+- **Where they wait:** in a yellow **"Waiting for stock confirmation"** box at the top of the Stock page.
+- **Each row shows** where the item came from (e.g. "Quotation TMS/2026/0037-AU", "Order ORD-…", "Price request PR-… · customer"), who and when, and "asked 2×" if it came up again.
+- **An Admin can:**
+  - **correct the item first:** code, name, brand, minimum stock;
+  - write the **description** (needed);
+  - then press **✓ Add to stock**.
+- **"= Same as…":** the item is already in stock under another code, so it's linked and nothing new is added. When the CRM spots the match itself, the button shows the code ("= Same as APKT1604").
+- **"✕ Not a stock item":** e.g. bought for one order only, with a reason. It's never asked again unless you press **↺ Ask again** on the "Not stock items" tab.
+- The **Added** and **Not stock items** tabs keep the record: who decided, when, and why.
+- **Goods received with "Inward from supplier"** still go into stock straight away, because the goods are physically there.
+
+## 2. Orders page — the same confirmation
+- The "new item typed in on orders — confirm the code" box now needs a **description** as well as the code check / correction.
+- After confirming, the item goes into Products and waits on the Stock page.
+- An Admin can tick **"Add to Stock now"** to add it straight away (still checked for duplicates).
+
+## 3. No duplicates in Stock
+- **Same code written differently** is refused everywhere: "APKT1604", "apkt-1604" and "APKT 1604" are one code. That covers + Add stock, Add item, Edit, the confirmation box, "Add to Stock now" and Excel upload (upload updates the existing item instead).
+- **Same brand + same name under another code** is also refused, with a message naming the existing item.
+- Duplicates already in stock from before are listed in a red **"possible duplicates"** box, with ✎ to correct one of them.
+- **Edit item:** the item code can now be corrected while the item has no stock history. The description can always be edited.
+
+## 4. Brand-wise and item-code-wise descriptions
+- Every stock item has a **description**: shown under the item in All items and Brand-wise, and searchable.
+- New tab **📖 Code & description:**
+  - every brand with its items by item code: name, description, qty, net price, and who added / confirmed it;
+  - search, brand filter, and **"Only items without a description"** to fill in the missing ones (✎).
+- The **Brand-wise Excel** now has a Description column.
+
+---
+
 # Update — 14 Dec (third): Import company data — big backup files now upload
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)

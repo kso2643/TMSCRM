@@ -825,12 +825,30 @@ class OrderController
         $brand = trim((string) ($b['brand'] ?? $it['brand'] ?? '')) ?: null;
         $cat = trim((string) ($b['category'] ?? $it['category'] ?? '')) ?: null;
         $unit = trim((string) ($b['unit'] ?? $it['unit'] ?? '')) ?: null;
-        $reg = product_register($code, $name, ['brand' => $brand, 'unit' => $unit, 'category' => $cat]);
+        // v11.73: a description is needed; "add to Stock now" (Admins) adds it straight away — never a duplicate
+        $desc = trim((string) ($b['description'] ?? ''));
+        if ($desc === '') sendError('Write a short description of the item (what it is, size / grade).', 400);
+        $toStock = !empty($b['addToStock']);
+        if ($toStock) {
+            if ((ROLE_LEVELS[$auth['role']] ?? 0) < ROLE_LEVELS['ADMIN']) sendError('Only an Admin can add items to Stock — untick "add to Stock now" and an Admin confirms it on the Stock page.', 403);
+            $ex = db()->prepare('SELECT id FROM `Stock` WHERE itemCode=?'); $ex->execute([$code]);
+            if (!$ex->fetch()) stock_refuse_duplicate($code, $name, $brand);
+        }
+        $on = db()->prepare('SELECT orderNo FROM `CustomerOrder` WHERE id=?'); $on->execute([$orderId]);
+        $reg = product_register($code, $name, ['brand' => $brand, 'unit' => $unit, 'category' => $cat, 'description' => trim((string) ($b['description'] ?? '')) ?: null,
+            'stock' => $toStock ? 'none' : 'queue', 'source' => 'ORDER', 'ref' => (string) $on->fetchColumn(), 'by' => $auth['id']]);
+        if ($toStock && $reg['id']) {
+            $ex = db()->prepare('SELECT id FROM `Stock` WHERE itemCode=?'); $ex->execute([$reg['itemCode']]);
+            if (!$ex->fetch()) {
+                $sid = stock_insert_confirmed(['itemCode' => $reg['itemCode'], 'itemName' => $name, 'brand' => $brand, 'description' => $desc], $auth['id'], 'ORDER');
+                try { db()->prepare('UPDATE `Stock` SET productId=? WHERE id=?')->execute([$reg['id'], $sid]); } catch (Throwable $e) {}
+            }
+        }
         if (!$reg['id']) sendError('Could not add the item to Products.', 500);
         db()->prepare("UPDATE `CustomerOrderItem` SET productId=?, itemCode=?, productName=?, brand=?, category=?, unit=?, reviewStatus='CONFIRMED', reviewedById=?, reviewedAt=? WHERE id=?")
             ->execute([$reg['id'], $reg['itemCode'], mb_substr($name, 0, 255), $brand, $cat, $unit, $auth['id'], now_sql(), $itemId]);
         log_activity($auth['id'], 'ORDER_ITEM_CONFIRMED', 'CustomerOrder', $orderId, ['from' => $it['itemCode'] . ' ' . $it['productName'], 'to' => $reg['itemCode'] . ' ' . $name]);
-        sendSuccess(['item' => ['id' => $itemId, 'productId' => $reg['id'], 'itemCode' => $reg['itemCode'], 'productName' => $name]], 'Confirmed — ' . $reg['itemCode'] . ' is in Products and Stock');
+        sendSuccess(['item' => ['id' => $itemId, 'productId' => $reg['id'], 'itemCode' => $reg['itemCode'], 'productName' => $name]], 'Confirmed — ' . $reg['itemCode'] . ' is in Products' . ($toStock ? ' and Stock' : ' · waiting on the Stock page for an Admin to add it to stock'));
     }
 
     /** Sets every line on the order to supplied (true) or not (false). */

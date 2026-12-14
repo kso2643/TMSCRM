@@ -350,7 +350,7 @@ class QuotationController
              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         );
         foreach (array_values($calcedItems) as $pos => $ci) {
-            if (!$ci['productId'] && trim((string) $ci['itemCode']) !== '') { $reg = product_register($ci['itemCode'], (string) ($ci['productName'] ?: $ci['description']), ['unit' => $ci['unit'], 'category' => $ci['category'], 'price' => $ci['unitPrice']]); $ci['productId'] = $reg['id']; }
+            if (!$ci['productId'] && trim((string) $ci['itemCode']) !== '') { $reg = product_register($ci['itemCode'], (string) ($ci['productName'] ?: $ci['description']), ['unit' => $ci['unit'], 'category' => $ci['category'], 'price' => $ci['unitPrice'], 'source' => 'QUOTATION', 'ref' => $quotationNumber, 'by' => $auth['id'] ?? null]); $ci['productId'] = $reg['id']; }
             $ins->execute([
                 gen_id(), $id, $ci['productId'], $ci['itemCode'], $ci['productName'],
                 $ci['description'], $ci['category'], $ci['unit'],
@@ -447,7 +447,7 @@ class QuotationController
                  quantity,unitPrice,discount,netPrice,totalPrice,delivery,hsnCode,notes,sortOrder,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
             );
             foreach (array_values($calcedItems) as $pos => $ci) {
-                if (!$ci['productId'] && trim((string) $ci['itemCode']) !== '') { $reg = product_register($ci['itemCode'], (string) ($ci['productName'] ?: $ci['description']), ['unit' => $ci['unit'], 'category' => $ci['category'], 'price' => $ci['unitPrice']]); $ci['productId'] = $reg['id']; }
+                if (!$ci['productId'] && trim((string) $ci['itemCode']) !== '') { $reg = product_register($ci['itemCode'], (string) ($ci['productName'] ?: $ci['description']), ['unit' => $ci['unit'], 'category' => $ci['category'], 'price' => $ci['unitPrice'], 'source' => 'QUOTATION', 'ref' => $existing['quotationNumber'] ?? null, 'by' => $auth['id'] ?? null]); $ci['productId'] = $reg['id']; }
                 $ins->execute([
                     gen_id(), $id, $ci['productId'], $ci['itemCode'], $ci['productName'],
                     $ci['description'], $ci['category'], $ci['unit'],
