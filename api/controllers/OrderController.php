@@ -1491,13 +1491,36 @@ class OrderController
         $row = $this->fetchRow($id);
         if (!$row) sendError('Order not found.', 404);
         if ($auth['role'] !== 'SUPER_ADMIN') sendError('Only the Super Admin can delete orders.', 403);
+        $this->deleteOne($row, $auth);
+        sendSuccess([], 'Order deleted');
+    }
 
+    /** One order out: its file, the order (items cascade), stock put back, logged. */
+    private function deleteOne(array $row, array $auth, ?string $batch = null): void
+    {
+        $id = $row['id'];
         $this->deleteFileIfAny($row);
         db()->prepare('DELETE FROM `CustomerOrder` WHERE id=?')->execute([$id]); // items cascade
-
         StockLedger::syncOrder($id, $auth['id']); // supplied lines come out of stock (undo puts them back)
-        log_activity($auth['id'], 'ORDER_DELETED', 'CustomerOrder', $id, ['customer' => $row['companyName']]);
-        sendSuccess([], 'Order deleted');
+        log_activity($auth['id'], 'ORDER_DELETED', 'CustomerOrder', $id, ['customer' => $row['companyName'], 'orderNo' => $row['orderNo'] ?? null] + ($batch ? ['bulk' => $batch] : []));
+    }
+
+    // POST /api/orders/bulk-delete  { ids: [...] } — v11.75: several orders at once (Super Admin)
+    public function bulkDelete(): void
+    {
+        $auth = authenticate();
+        if ($auth['role'] !== 'SUPER_ADMIN') sendError('Only the Super Admin can delete orders.', 403);
+        $ids = array_values(array_unique(array_filter(array_map('strval', (array) (request_body()['ids'] ?? [])))));
+        if (!$ids) sendError('Tick the orders to delete.', 400);
+        if (count($ids) > 200) sendError('Delete at most 200 orders at a time.', 400);
+        $done = []; $failed = []; $batch = gen_id();
+        foreach ($ids as $id) {
+            $row = $this->fetchRow($id);
+            if (!$row) { $failed[] = ['id' => $id, 'error' => 'not found']; continue; }
+            try { $this->deleteOne($row, $auth, $batch); $done[] = $row['orderNo'] ?: $id; }
+            catch (Throwable $e) { $failed[] = ['id' => $id, 'orderNo' => $row['orderNo'] ?? null, 'error' => $e->getMessage()]; }
+        }
+        sendSuccess(['deleted' => $done, 'failed' => $failed], count($done) . ' order' . (count($done) === 1 ? '' : 's') . ' deleted' . ($failed ? ' · ' . count($failed) . ' could not be deleted' : ''));
     }
 
     // GET /api/orders/:id/pdf?company=TMS|APJ — the order as a PDF (lines, supplied / pending, stock)

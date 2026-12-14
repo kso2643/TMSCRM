@@ -445,6 +445,7 @@ try {
             $method === 'GET'   && $c1 === 'items-template'                => $ctrl->itemsTemplate(),
             $method === 'GET'   && $c1 === 'pending-items'                 => $ctrl->pendingItems(),
             $method === 'GET'   && $c1 === 'item-summary'                  => $ctrl->itemSummary(),
+            $method === 'POST'  && $c1 === 'bulk-delete'                   => $ctrl->bulkDelete(),
             $method === 'PATCH' && $c1 !== '' && $c2 === 'items' && $c3 !== '' && $c4 === 'confirm' => $ctrl->confirmItem($c1, $c3),
             $method === 'POST'  && $c1 === 'items-parse'                   => $ctrl->itemsParse(),
             $method === 'GET'   && $c1 !== '' && $c2 === 'pdf'             => $ctrl->pdf($c1),

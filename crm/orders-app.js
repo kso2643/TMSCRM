@@ -94,6 +94,9 @@
       '.dark .ox-lock tr.table-row>td:nth-child(-n+2){background:#0f172a}.dark .ox-lock thead th:nth-child(-n+2){background:#1e293b}',
       '.ox-lock thead th:nth-child(1),.ox-lock tr.table-row>td:nth-child(1){left:0;min-width:34px;width:34px}',
       '.ox-lock thead th:nth-child(2),.ox-lock tr.table-row>td:nth-child(2){left:34px;box-shadow:inset -1px 0 0 #e2e8f0}',
+      '.ox-sel .ox-lock thead th:nth-child(1),.ox-sel .ox-lock tr.table-row>td:nth-child(1){min-width:58px;width:58px}.ox-sel .ox-lock thead th:nth-child(2),.ox-sel .ox-lock tr.table-row>td:nth-child(2){left:58px}',
+      '.ox-pick{width:16px;height:16px;margin-right:.45rem;vertical-align:middle;cursor:pointer;accent-color:#b91c1c}.ox-picked>td{background:#fef2f2 !important}.dark .ox-picked>td{background:rgba(185,28,28,.15) !important}',
+      '.ox-bulkbar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.6rem .9rem;margin-bottom:.6rem;border:1px solid #fca5a5;background:#fef2f2;border-radius:.75rem;color:#7f1d1d}.dark .ox-bulkbar{background:rgba(185,28,28,.15);color:#fecaca}',
       '.ox-lock tr.table-row:hover>td:nth-child(-n+2){background:#f8fafc}.dark .ox-lock tr.table-row:hover>td:nth-child(-n+2){background:#1e293b}',
       '.ox-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-items:end}',
       '@media(min-width:768px){.ox-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}',
@@ -272,6 +275,7 @@
     var expanded = {};    // orderId -> true while its row is open
     var presets = {};     // orderId -> delivery status picked from the dropdown that needs the materials panel
     var fullOrders = {};  // orderId -> full order (with items), fetched on expand
+    var picked = {};      // v11.75: orderId -> true, ticked for "Delete selected" (Super Admin)
     var flash = '';
 
     var stats = el('div', { class: 'ox-stats' });
@@ -455,6 +459,7 @@
       api('GET', '/orders?' + query()).then(function (res) {
         all = (res.data && res.data.items) || [];
         fullOrders = {};
+        var still = {}; all.forEach(function (o) { if (picked[o.id]) still[o.id] = true; }); picked = still;   // ticks survive a reload, gone orders drop out
         renderStats();
         renderTable();
       }).catch(function (e) {
@@ -624,8 +629,14 @@
           var open = !!expanded[o.id];
           var procCell = el('td', { class: 'px-3 py-3 ox-nowrap' }, [procurementCell(o)]);
           var supplied = o.itemCount ? (o.suppliedCount || 0) + ' / ' + o.itemCount + ' supplied' : '—';
-          var tr = el('tr', { class: 'table-row cursor-pointer' + (open ? ' ox-open' : ''), 'aria-expanded': open ? 'true' : 'false' }, [
-            el('td', { class: 'ox-pl py-3' }, [el('span', { class: 'ox-caret', text: '▸' })]),
+          var tr = el('tr', { class: 'table-row cursor-pointer' + (open ? ' ox-open' : '') + (picked[o.id] ? ' ox-picked' : ''), 'aria-expanded': open ? 'true' : 'false' }, [
+            el('td', { class: 'ox-pl py-3' }, [isSuperAdminUser() ? (function () {
+              var cb = el('input', { type: 'checkbox', class: 'ox-pick', 'data-order-pick': o.id, title: 'Tick to delete several orders at once', 'aria-label': 'Select ' + (o.orderNo || 'order') });
+              cb.checked = !!picked[o.id];
+              cb.addEventListener('click', function (e) { e.stopPropagation(); });
+              cb.addEventListener('change', function () { if (cb.checked) picked[o.id] = true; else delete picked[o.id]; renderTable(); });
+              return cb;
+            })() : null, el('span', { class: 'ox-caret', text: '▸' })]),
             el('td', { class: 'px-3 py-3 ox-nowrap', 'data-order-no': o.orderNo || '' }, o.orderNo ? [el('span', { class: 'ox-no', text: o.orderNo }), copyNoBtn(o.orderNo)] : [el('span', { class: 'text-muted', text: '—' })]),
             el('td', { class: 'px-3 py-3 font-medium ox-nowrap', text: (o.customer && o.customer.companyName) || '—' }),
             el('td', { class: 'px-3 py-3', 'data-order-firm-cell': o.id }, [o.firm ? el('span', { class: 'badge ' + (o.firm === 'APJ' ? 'badge-green' : 'badge-blue'), text: o.firm }) : el('span', { class: 'text-muted', text: '—' })]),
@@ -654,14 +665,50 @@
       var scroller = el('div', { class: 'overflow-x-auto ox-scroll' }, [
         el('table', { class: 'w-full text-sm ox-lock' }, [
           el('thead', { class: 'bg-slate-50 dark:bg-slate-800/50' }, [
-            el('tr', {}, heads.map(function (h) { return el('th', { class: 'table-head text-left px-3 py-3 ox-nowrap', text: h }); }))
+            el('tr', {}, heads.map(function (h, i) {
+              if (i === 0 && isSuperAdminUser() && all.length) {
+                var allBox = el('input', { type: 'checkbox', class: 'ox-pick', id: 'ox-pick-all', title: 'Tick every order shown', 'aria-label': 'Select all orders shown' });
+                var n = Object.keys(picked).length;
+                allBox.checked = n > 0 && n === all.length; allBox.indeterminate = n > 0 && n < all.length;
+                allBox.addEventListener('change', function () { picked = {}; if (allBox.checked) all.forEach(function (o) { picked[o.id] = true; }); renderTable(); });
+                return el('th', { class: 'table-head text-left px-3 py-3 ox-nowrap' }, [allBox]);
+              }
+              return el('th', { class: 'table-head text-left px-3 py-3 ox-nowrap', text: h });
+            }))
           ]),
           tbody
         ])
       ]);
       body.innerHTML = '';
-      body.appendChild(el('div', { class: 'card overflow-hidden' }, [scroller]));
+      var nPicked = Object.keys(picked).length;
+      if (isSuperAdminUser() && nPicked) {
+        var pickedOrders = all.filter(function (o) { return picked[o.id]; });
+        body.appendChild(el('div', { class: 'ox-bulkbar', id: 'ox-bulkbar' }, [
+          el('b', { id: 'ox-picked-n', text: nPicked + ' order' + (nPicked === 1 ? '' : 's') + ' selected' }),
+          el('span', { class: 'text-xs', text: pickedOrders.slice(0, 6).map(function (o) { return o.orderNo || '—'; }).join(', ') + (nPicked > 6 ? ' …' : '') }),
+          el('button', { class: 'btn-secondary btn-sm', type: 'button', id: 'ox-bulk-delete', style: 'color:#b91c1c;margin-left:auto;font-weight:700', text: '🗑 Delete selected (' + nPicked + ')', onclick: function () { bulkDelete(pickedOrders); } }),
+          el('button', { class: 'btn-secondary btn-sm', type: 'button', id: 'ox-bulk-clear', text: 'Clear selection', onclick: function () { picked = {}; renderTable(); } })]));
+      }
+      body.appendChild(el('div', { class: 'card overflow-hidden' + (isSuperAdminUser() ? ' ox-sel' : '') }, [scroller]));
       fitExpanded(scroller);
+    }
+
+    /* v11.75: delete several ticked orders at once (Super Admin) — asks once, lists them, types the count to be sure */
+    function bulkDelete(list) {
+      if (!list.length) return;
+      var names = list.map(function (o) { return '• ' + (o.orderNo || '—') + ' — ' + ((o.customer && o.customer.companyName) || '') + (o.suppliedCount ? ' (' + o.suppliedCount + ' supplied — stock is put back)' : ''); });
+      var ok = prompt('Delete these ' + list.length + ' orders? This cannot be undone.\n\n' + names.slice(0, 15).join('\n') + (names.length > 15 ? '\n… and ' + (names.length - 15) + ' more' : '') +
+        '\n\nType ' + list.length + ' to confirm:', '');
+      if (ok === null) return;
+      if (String(ok).trim() !== String(list.length)) { alert('Not deleted — type ' + list.length + ' to confirm.'); return; }
+      var btn = document.getElementById('ox-bulk-delete'); if (btn) { btn.disabled = true; btn.textContent = 'Deleting…'; }
+      api('POST', '/orders/bulk-delete', { ids: list.map(function (o) { return o.id; }) }).then(function (j) {
+        picked = {}; showFlash('');
+        var f = (j.data && j.data.failed) || [];
+        if (f.length) alert(j.message + '\n\n' + f.map(function (x) { return (x.orderNo || x.id) + ': ' + x.error; }).join('\n'));
+        else { flashBox.innerHTML = ''; flashBox.appendChild(el('div', { class: 'text-sm px-3 py-2 rounded-lg', id: 'ox-bulk-done', style: 'background:#ecfdf5;color:#047857', text: '✓ ' + j.message + ': ' + ((j.data && j.data.deleted) || []).join(', ') })); }
+        load();
+      }).catch(function (e) { alert(e.message); if (btn) { btn.disabled = false; btn.textContent = '🗑 Delete selected (' + list.length + ')'; } });
     }
 
     // The table can be wider than the screen (it scrolls sideways); keep an

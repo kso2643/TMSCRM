@@ -1,3 +1,17 @@
+# Update — 14 Dec (sixth): Select several orders and delete them at once
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+
+- **Orders page, Super Admin:** every order now has a **tick box** next to the ▸ arrow, and the header has **tick all** (every order shown with the current filters / search).
+- **Ticking:** ticked orders are highlighted in red, and a bar shows **"N orders selected"** with their numbers, **🗑 Delete selected (N)** and **Clear selection**.
+- **Deleting:**
+  - The CRM lists the orders and asks you to **type the number of orders** to confirm, so a wrong click can't delete them.
+  - Each order is deleted exactly as the single 🗑 button does: its items and file are removed, supplied lines are put back into stock, and the delete is written in the activity log.
+  - A green note lists the deleted order numbers.
+- **Who can:** only the Super Admin. Admins and others see no tick boxes, as before. The single-order 🗑 button is still there.
+
+---
+
 # Update — 14 Dec (fifth): Bulk Excel upload of stock descriptions
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
