@@ -489,6 +489,36 @@ class AlertFeedController
                 'No location from your phone since ' . date('g:i a', strtotime($last)) . '. Turn on Location / GPS and open the CRM app so your route and km are recorded.', '/attendance/', $at);
         }
 
+        // v11.76: every morning (9:30) — order lines still not (fully) supplied; engineers get their own orders
+        $morn = date('Y-m-d') . ' 09:30:00';
+        if (date('Y-m-d H:i:s') >= $morn && $morn > $since && class_exists('OrderController')) {
+            try {
+                $mine = is_admin_tier($auth['role']) || $auth['role'] === 'ACCOUNTS' ? null : $me;
+                $pl = OrderController::pendingSupplyLines($mine);
+                if ($pl) {
+                    $orders = count(array_unique(array_column($pl, 'orderId'))); $partly = count(array_filter($pl, fn($l) => $l['partly']));
+                    usort($pl, fn($x, $y) => $y['pendingDays'] <=> $x['pendingDays']);
+                    $top = array_slice(array_map(fn($l) => ($l['orderNo'] ?: '') . ' ' . ($l['itemCode'] ?: $l['productName']) . ' (' . $l['pendingDays'] . 'd)', $pl), 0, 3);
+                    $add('supply-pending-' . date('Y-m-d'), 'SUPPLY_PENDING', '🚚 Pending supplies',
+                        count($pl) . ' item' . (count($pl) === 1 ? '' : 's') . ' in ' . $orders . ' order' . ($orders === 1 ? '' : 's') . ' not fully supplied' . ($partly ? ' (' . $partly . ' partly supplied)' : '') .
+                        ' — oldest ' . $pl[0]['pendingDays'] . ' days: ' . implode(', ', $top), '/orders/?delivery=open', $morn);
+                }
+            } catch (Throwable $e) { error_log('supply alert: ' . $e->getMessage()); }
+        }
+        // v11.76: every morning — key customers' regular moving items with stock below the limit (default 50)
+        if (is_admin_tier($auth['role']) && date('Y-m-d H:i:s') >= $morn && $morn > $since && class_exists('SupplyController')) {
+            try {
+                new SupplyController();
+                $kl = SupplyController::keyLowList();
+                if ($kl) {
+                    $show = array_slice(array_map(fn($x) => $x['itemCode'] . ' ' . rtrim(rtrim(number_format((float) $x['stock'], 2), '0'), '.') . ' left for ' . $x['customerName'], $kl), 0, 4);
+                    $add('key-low-' . date('Y-m-d'), 'KEY_LOW_STOCK', '⭐ Low stock for key customers',
+                        count($kl) . ' regular item' . (count($kl) === 1 ? '' : 's') . ' below ' . rtrim(rtrim(number_format(SupplyController::lowLimit(), 2), '0'), '.') . ': ' . implode(', ', $show) . (count($kl) > 4 ? '…' : ''),
+                        '/orders/supplied/#regular', $morn);
+                }
+            } catch (Throwable $e) { error_log('key low alert: ' . $e->getMessage()); }
+        }
+
         // Stock reminders (Manager and up): an item that just fell to / below its
         // minimum or ran out, plus one morning summary per day while any are low.
         if (is_admin_tier($auth['role'])) {

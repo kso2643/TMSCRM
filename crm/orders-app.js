@@ -90,6 +90,14 @@
       /* locked header row + customer column: the list scrolls under them both ways */
       '.ox-scroll{max-height:calc(100vh - 230px);overflow:auto}',
       '.ox-lock thead th{position:sticky;top:0;z-index:3;background:#f8fafc;box-shadow:inset 0 -1px 0 #e2e8f0}.dark .ox-lock thead th{background:#1e293b}',
+      /* v11.76: ordered / supplied per item, supply date, days, sticky save at the top right */
+      '.ox-suphead{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;position:sticky;top:-1.25rem;z-index:6;background:#fff;padding:.55rem 0;border-bottom:1px solid #e2e8f0}.dark .ox-suphead{background:#0f172a;border-color:#334155}',
+      '.ox-seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:.5rem;overflow:hidden}.ox-seg button{font-size:.75rem;font-weight:600;padding:.3rem .6rem;background:#fff;color:#475569;border:0;cursor:pointer}',
+      '.ox-seg button+button{border-left:1px solid #cbd5e1}.ox-seg button.on.ordered{background:#fef3c7;color:#92400e}.ox-seg button.on.supplied{background:#dcfce7;color:#166534}.dark .ox-seg button{background:#0f172a;color:#cbd5e1}',
+      '.ox-supdate{border:1px solid #cbd5e1;border-radius:.45rem;padding:.2rem .35rem;font-size:.8rem;background:#fff;color:#0f172a}.dark .ox-supdate{background:#0f172a;color:#e2e8f0;border-color:#475569}',
+      '.ox-supdate-l{font-size:.75rem;color:#64748b;display:inline-flex;gap:.3rem;align-items:center;white-space:nowrap}.ox-supq-wrap{display:inline-flex;gap:.35rem;align-items:center}',
+      '.ox-days{display:inline-block;font-size:.72rem;font-weight:700;padding:.05rem .45rem;border-radius:999px;margin:.15rem 0}.ox-days.ok{background:#dcfce7;color:#166534}.ox-days.wait{background:#fef3c7;color:#92400e}.ox-days.bad{background:#fee2e2;color:#b91c1c}',
+      '.ox-item-picked{background:#fef2f2 !important}.ox-supbox{flex-wrap:wrap;justify-content:flex-end}',
       '.ox-lock thead th:nth-child(-n+2),.ox-lock tr.table-row>td:nth-child(-n+2){position:sticky;background:#fff;z-index:2}.ox-lock thead th:nth-child(-n+2){z-index:4;background:#f8fafc}',
       '.dark .ox-lock tr.table-row>td:nth-child(-n+2){background:#0f172a}.dark .ox-lock thead th:nth-child(-n+2){background:#1e293b}',
       '.ox-lock thead th:nth-child(1),.ox-lock tr.table-row>td:nth-child(1){left:0;min-width:34px;width:34px}',
@@ -125,7 +133,7 @@
       '.dark .ox-eng{color:#93c5fd}',
       '.ox-check{width:1.05rem;height:1.05rem;accent-color:#1e3a5f;cursor:pointer;flex-shrink:0}',
       '.ox-check:disabled{cursor:default}',
-      '.ox-item{display:flex;align-items:center;gap:.6rem;padding:.5rem .75rem;border-top:1px solid #f1f5f9}',
+      '.ox-item{display:flex;align-items:center;gap:.6rem;padding:.5rem .75rem;border-top:1px solid #f1f5f9;flex-wrap:wrap}.ox-item>.flex-1{min-width:15rem}.ox-days{white-space:nowrap}',
       '.dark .ox-item{border-color:#1e293b}',
       '.ox-item-part{background:#fffbeb}.dark .ox-item-part{background:rgba(245,158,11,.08)}',
       '.ox-supbox{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;justify-content:flex-end}',
@@ -271,6 +279,7 @@
     var all = [];
     var from = '', to = '', engineerId = '', deliveryStatus = '', orderType = '', procurementStatus = '', proformaStatus = '', brandF = '', firmF = '', searchQ = (function () { try { return new URLSearchParams(location.search).get('q') || ''; } catch (e) { return ''; } })();
     var itemQ = (function () { try { return new URLSearchParams(location.search).get('item') || ''; } catch (e) { return ''; } })();   // v11.70
+    (function () { try { var dv = new URLSearchParams(location.search).get('delivery'); if (dv) deliveryStatus = dv.toUpperCase(); } catch (e) {} })();   // v11.76: ?delivery=open from the alert
     var engineers = [];
     var expanded = {};    // orderId -> true while its row is open
     var presets = {};     // orderId -> delivery status picked from the dropdown that needs the materials panel
@@ -534,7 +543,7 @@
       itemI.addEventListener('input', function () { clearTimeout(it2); it2 = setTimeout(function () { var v = itemI.value.trim(); if (v.length === 1) return; itemQ = v; load(); }, 350); });
       [labelled('Search', srch), labelled('Item name / code', itemI), labelled('From', fromI), labelled('To', toI),
        labelled('Sales engineer', sel('All engineers', engineers.map(function (e2) { return [e2.id, e2.name]; }), engineerId, function (v) { engineerId = v; })),
-       labelled('Delivery', sel('All delivery statuses', DELIVERY_STATUSES, deliveryStatus, function (v) { deliveryStatus = v; })),
+       labelled('Delivery', sel('All delivery statuses', [['OPEN', 'Not fully supplied (pending + partly)']].concat(DELIVERY_STATUSES), deliveryStatus, function (v) { deliveryStatus = v; })),
        labelled('Price / proforma', sel('All', PROFORMA_STATUSES, proformaStatus, function (v) { proformaStatus = v; })),
        labelled('Procurement', sel('All procurement statuses', PROCUREMENT_STATUSES, procurementStatus, function (v) { procurementStatus = v; })),
        labelled('Type', sel('All types', ORDER_TYPES, orderType, function (v) { orderType = v; })),
@@ -629,6 +638,9 @@
           var open = !!expanded[o.id];
           var procCell = el('td', { class: 'px-3 py-3 ox-nowrap' }, [procurementCell(o)]);
           var supplied = o.itemCount ? (o.suppliedCount || 0) + ' / ' + o.itemCount + ' supplied' : '—';
+          // v11.76: how long it has been waiting
+          var waitD = o.orderDate ? Math.max(0, Math.round((new Date(todayIso() + 'T00:00:00') - new Date(String(o.orderDate).slice(0, 10) + 'T00:00:00')) / 86400000)) : null;
+          var openO = o.itemCount && (o.suppliedCount || 0) < o.itemCount && o.deliveryStatus !== 'DELIVERED';
           var tr = el('tr', { class: 'table-row cursor-pointer' + (open ? ' ox-open' : '') + (picked[o.id] ? ' ox-picked' : ''), 'aria-expanded': open ? 'true' : 'false' }, [
             el('td', { class: 'ox-pl py-3' }, [isSuperAdminUser() ? (function () {
               var cb = el('input', { type: 'checkbox', class: 'ox-pick', 'data-order-pick': o.id, title: 'Tick to delete several orders at once', 'aria-label': 'Select ' + (o.orderNo || 'order') });
@@ -650,7 +662,7 @@
             procCell,
             el('td', { class: 'px-3 py-3' }, [deliveryCell(o)]),
             el('td', { class: 'px-3 py-3 ox-nowrap', 'data-order-inv': o.id }, (o.invoiceNos || []).length ? o.invoiceNos.map(function (n) { return el('div', { class: 'text-xs font-semibold', text: '🧾 ' + n }); }) : [el('span', { class: 'text-muted', text: '—' })]),
-            el('td', { class: 'px-3 py-3 ox-nowrap text-muted', title: o.productSummary || '', text: supplied }),
+            el('td', { class: 'px-3 py-3 ox-nowrap text-muted', title: o.productSummary || '', 'data-order-mat': o.id }, [supplied, openO && waitD !== null ? el('div', { class: 'ox-days ' + (waitD > 15 ? 'bad' : 'wait'), text: 'pending ' + waitD + ' day' + (waitD === 1 ? '' : 's') }) : null]),
             el('td', { class: 'px-3 py-3 ox-nowrap' }, [pdfButton(o), isSuperAdminUser() ? el('button', { class: 'btn-secondary btn-sm', type: 'button', 'data-order-del': o.id, title: 'Delete this order (Super Admin)', style: 'margin-left:.35rem;color:#b91c1c', text: '🗑', onclick: function (e) {
               e.stopPropagation();
               if (!confirm('Delete the order for ' + ((o.customer && o.customer.companyName) || 'this customer') + '? This cannot be undone.')) return;
@@ -1200,11 +1212,14 @@
     opts = opts || {};
     var editable = canEditOrder(o);
     var items = o.items || [];
-    var qty = {};
+    var qty = {}, sdate = {}, pick = {};   // v11.76: date supplied per line; lines ticked for delete
     items.forEach(function (i) {
       var done = i.suppliedQty != null ? Number(i.suppliedQty) : (i.supplied ? Number(i.quantity) : 0);
       qty[i.id] = opts.preset === 'NOT_DELIVERED' ? 0 : done;
+      sdate[i.id] = i.suppliedAt ? String(i.suppliedAt).slice(0, 10) : '';
     });
+    var orderDay = String(o.orderDate || '').slice(0, 10);
+    function daysBetween(a, b) { if (!a || !b) return null; return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
     var reason = o.deliveryStatus === 'PARTIALLY_DELIVERED' || o.deliveryStatus === 'NOT_DELIVERED' ? (o.notDeliveredReason || '') : '';
     var err = '';
     var saving = false;
@@ -1229,14 +1244,17 @@
     function render() {
       wrap.innerHTML = '';
       var n = nFull(), total = items.length;
-      wrap.appendChild(el('div', { class: 'flex items-center justify-between gap-3 flex-wrap' }, [
+      var nPick = Object.keys(pick).length;
+      wrap.appendChild(el('div', { class: 'ox-suphead', 'data-supply-head': '1' }, [
         el('div', {}, [
-          el('span', { class: 'text-sm font-semibold text-slate-900 dark:text-slate-100', text: 'Materials supplied' }),
-          el('span', { class: 'text-xs text-muted ml-2', text: n + ' of ' + total + ' fully supplied' + (anySupplied() && n < total ? ' · partly supplied' : '') })
+          el('span', { class: 'text-sm font-semibold text-slate-900 dark:text-slate-100', text: 'Materials — ordered / supplied' }),
+          el('span', { class: 'text-xs text-muted ml-2', 'data-supply-count': '1', text: n + ' of ' + total + ' fully supplied' + (anySupplied() && n < total ? ' · partly supplied' : '') })
         ]),
-        editable && total ? el('div', { class: 'flex gap-3' }, [
-          el('button', { class: 'ox-muted-link', text: 'All supplied', onclick: function (e) { e.stopPropagation(); items.forEach(function (i) { qty[i.id] = Number(i.quantity); }); render(); } }),
-          el('button', { class: 'ox-muted-link', text: 'Clear', onclick: function (e) { e.stopPropagation(); items.forEach(function (i) { qty[i.id] = 0; }); render(); } })
+        editable && total ? el('div', { class: 'flex gap-2 items-center flex-wrap', style: 'margin-left:auto' }, [
+          nPick ? el('button', { class: 'btn-secondary btn-sm', type: 'button', 'data-items-delete': '1', style: 'color:#b91c1c', text: '🗑 Delete ' + nPick + ' item' + (nPick === 1 ? '' : 's'), onclick: function (e) { e.stopPropagation(); deleteItems(); } }) : null,
+          el('button', { class: 'ox-muted-link', text: 'All supplied', onclick: function (e) { e.stopPropagation(); items.forEach(function (i) { qty[i.id] = Number(i.quantity); if (!sdate[i.id]) sdate[i.id] = todayIso(); }); render(); } }),
+          el('button', { class: 'ox-muted-link', text: 'Clear', onclick: function (e) { e.stopPropagation(); items.forEach(function (i) { qty[i.id] = 0; }); render(); } }),
+          saveBtnTop()
         ]) : null
       ]));
 
@@ -1252,11 +1270,24 @@
       if (!total) list.appendChild(el('p', { class: 'px-3 py-2 text-sm text-muted', text: 'No products on this order.' }));
       items.forEach(function (i) {
         var q = Number(i.quantity), done = qty[i.id] || 0, pending = Math.max(0, q - done);
-        var cb = el('input', { type: 'checkbox', class: 'ox-check', 'aria-label': 'All supplied: ' + i.productName });
-        cb.checked = full(i);
-        cb.indeterminate = done > 0 && done < q;
-        cb.disabled = !editable;
-        cb.addEventListener('change', function () { qty[i.id] = cb.checked ? q : 0; render(); });
+        // v11.76: tick to delete; Ordered / Supplied switch; the supplied date; days taken / days pending
+        var cb = editable ? el('input', { type: 'checkbox', class: 'ox-check ox-pick-item', 'data-item-pick': i.id, title: 'Tick to delete this item', 'aria-label': 'Select ' + i.productName }) : null;
+        if (cb) { cb.checked = !!pick[i.id]; cb.addEventListener('change', function () { if (cb.checked) pick[i.id] = true; else delete pick[i.id]; render(); }); }
+        var isSup = done > 0;
+        var seg = el('span', { class: 'ox-seg', 'data-supply-mode': i.itemCode || i.id }, [['ORDERED', 'Ordered'], ['SUPPLIED', 'Supplied']].map(function (m) {
+          var on = (m[0] === 'SUPPLIED') === isSup;
+          return el('button', { type: 'button', class: on ? 'on ' + m[0].toLowerCase() : '', 'data-mode': m[0], disabled: editable ? null : '', text: m[1], onclick: function (e) {
+            e.stopPropagation(); if (!editable) return;
+            if (m[0] === 'SUPPLIED') { if (!(qty[i.id] > 0)) qty[i.id] = q; if (!sdate[i.id]) sdate[i.id] = todayIso(); } else qty[i.id] = 0;
+            render(); } });
+        }));
+        var di = el('input', { type: 'date', class: 'ox-supdate', 'data-supply-date': i.itemCode || i.id, 'aria-label': 'Date supplied: ' + i.productName, max: todayIso(), min: orderDay || null });
+        di.value = sdate[i.id] || ''; di.disabled = !editable;
+        di.addEventListener('click', function (e) { e.stopPropagation(); });
+        di.addEventListener('change', function () { sdate[i.id] = di.value; render(); });
+        var daysTxt, daysCls;
+        if (done >= q && q > 0) { var dd = daysBetween(orderDay, sdate[i.id]); daysTxt = dd === null ? 'Supplied' : 'Supplied in ' + dd + ' day' + (dd === 1 ? '' : 's'); daysCls = 'ox-days ok'; }
+        else { var pd = daysBetween(orderDay, todayIso()); daysTxt = (done > 0 ? fmtQty(pending) + ' pending · ' : 'Pending · ') + (pd === null ? '' : pd + ' day' + (pd === 1 ? '' : 's') + ' since order'); daysCls = 'ox-days ' + (pd > 15 ? 'bad' : 'wait'); }
 
         var qi = el('input', { type: 'number', min: '0', max: String(q), step: 'any', class: 'ox-supq', 'data-supply-qty': i.itemCode || i.id, 'aria-label': 'Quantity supplied: ' + i.productName });
         qi.value = done ? String(done) : '';
@@ -1272,18 +1303,19 @@
         var procLabel = labelOf(PROCUREMENT_STATUSES, i.procurementStatus);
         var procLine = procLabel + (i.procurementStatus === 'ORDERED' && i.orderedOn ? ' on ' + fmtDate(i.orderedOn) : '') + (i.expectedDeliveryDate ? ' · arriving ' + fmtDate(i.expectedDeliveryDate) : '');
 
-        var row = el('div', { class: 'ox-item' + (full(i) ? ' ox-item-on' : done > 0 ? ' ox-item-part' : ''), 'data-line': i.itemCode || '' }, [
+        var row = el('div', { class: 'ox-item' + (full(i) ? ' ox-item-on' : done > 0 ? ' ox-item-part' : '') + (pick[i.id] ? ' ox-item-picked' : ''), 'data-line': i.itemCode || '' }, [
           cb,
           el('span', { class: 'flex-1 min-w-0' }, [
             el('span', { class: 'block text-sm text-slate-900 dark:text-slate-100', text: i.productName + (i.itemCode && i.itemCode !== 'MANUAL' ? ' (' + i.itemCode + ')' : '') }),
             metaBits ? el('span', { class: 'block text-xs text-muted', text: metaBits }) : null,
-            done > 0 && i.suppliedAt ? el('span', { class: 'block text-xs text-muted', text: 'Supplied ' + fmtDate(i.suppliedAt) }) : null,
+            el('span', { class: daysCls, 'data-line-days': i.itemCode || i.id, text: daysTxt }),
             el('span', { class: 'block text-xs text-muted', text: procLine }),
             i.reviewStatus === 'PENDING' ? el('span', { class: 'ox-stock ox-stock-low', 'data-review-pending': i.id, text: 'New item — code to be confirmed before it goes into Stock' }) : stockLine(i)
           ]),
           el('span', { class: 'ox-supbox' }, [
-            el('span', { class: 'text-xs text-muted', text: 'Supplied' }), qi,
-            el('span', { class: 'text-sm text-muted ox-nowrap', text: 'of ' + fmtQty(q) + (i.unit ? ' ' + i.unit : '') }),
+            seg,
+            isSup ? el('span', { class: 'ox-supq-wrap' }, [qi, el('span', { class: 'text-sm text-muted ox-nowrap', text: 'of ' + fmtQty(q) + (i.unit ? ' ' + i.unit : '') })]) : el('span', { class: 'text-sm text-muted ox-nowrap', text: fmtQty(q) + (i.unit ? ' ' + i.unit : '') + ' ordered' }),
+            isSup ? el('label', { class: 'ox-supdate-l' }, ['on ', di]) : null,
             pending > 0 && done > 0 ? el('span', { class: 'ox-pend', text: fmtQty(pending) + ' pending' }) : null
           ])
         ]);
@@ -1348,13 +1380,13 @@
       }
       if (err) wrap.appendChild(el('p', { class: 'text-xs text-red-600', text: err }));
 
-      var label = complete ? '✓ Mark order complete' : (some ? 'Save as partially complete' : 'Mark not delivered');
+      var label = saveLabel();
       var btns = el('div', { class: 'flex gap-2 justify-end flex-wrap' });
       if (opts.preset && opts.onCancelPreset) {
         btns.appendChild(el('button', { class: 'btn-secondary btn-sm', text: 'Cancel', onclick: function (e) { e.stopPropagation(); opts.onCancelPreset(); } }));
       }
       if (total && pendingQuiet) {
-        btns.appendChild(el('span', { class: 'text-xs text-muted mr-auto', style: 'align-self:center', text: 'Tick the items as they are supplied.' }));
+        btns.appendChild(el('span', { class: 'text-xs text-muted mr-auto', style: 'align-self:center', text: 'Switch each item to "Supplied" with its date as it goes out — partly supplied: change the quantity.' }));
         btns.appendChild(el('button', { class: 'btn-secondary btn-sm', 'data-supply-notdel': '1', text: 'Not delivered…', onclick: function (e) { e.stopPropagation(); askNotDelivered = true; render(); } }));
       } else if (total) {
         btns.appendChild(el('button', {
@@ -1365,18 +1397,37 @@
       wrap.appendChild(btns);
     }
 
+    function saveLabel() {
+      var complete = items.length && nFull() === items.length, some = anySupplied();
+      return complete ? '✓ Save — order complete' : (some ? 'Save — partly supplied' : 'Save');
+    }
+    // the same Save, at the top right of the module (stays in view while scrolling)
+    function saveBtnTop() {
+      return el('button', { class: 'btn-primary btn-sm' + (saving ? ' ox-btn-disabled' : ''), type: 'button', 'data-supply-save-top': '1', text: saving ? 'Saving…' : '💾 ' + saveLabel(),
+        onclick: function (e) { e.stopPropagation(); if (!anySupplied() && !askNotDelivered) { err = 'Switch the items that went out to "Supplied" (with the date) — or press "Not delivered…".'; render(); return; } save(); } });
+    }
+    function deleteItems() {
+      var ids = Object.keys(pick);
+      if (!ids.length) return;
+      var names = items.filter(function (i) { return pick[i.id]; }).map(function (i) { return '• ' + i.productName + (i.itemCode && i.itemCode !== 'MANUAL' ? ' (' + i.itemCode + ')' : '') + ((qty[i.id] || 0) > 0 ? ' — supplied qty goes back to stock' : ''); });
+      if (!confirm('Delete ' + ids.length + ' item' + (ids.length === 1 ? '' : 's') + ' from this order?\n\n' + names.join('\n'))) return;
+      api('POST', '/orders/' + o.id + '/items/delete', { itemIds: ids }).then(function (res) { pick = {}; if (opts.onSaved) opts.onSaved(res.data.order); })
+        .catch(function (e2) { err = e2.message; render(); });
+    }
     function save() {
       if (saving) return;
       err = '';
+      var missing = items.filter(function (i) { return (qty[i.id] || 0) > 0 && !sdate[i.id]; });
+      if (missing.length) { err = 'Enter the date supplied for ' + missing.map(function (i) { return i.itemCode || i.productName; }).join(', ') + '.'; return render(); }
       var complete = items.length && nFull() === items.length;
       if (!complete && !reason.trim()) {
         err = anySupplied() ? 'Please give a reason why the order is only partially complete.' : 'Please give a reason for the non-delivery.';
         return render();
       }
-      var quantities = {};
-      items.forEach(function (i) { quantities[i.id] = qty[i.id] || 0; });
+      var quantities = {}, dates = {};
+      items.forEach(function (i) { quantities[i.id] = qty[i.id] || 0; if ((qty[i.id] || 0) > 0 && sdate[i.id]) dates[i.id] = sdate[i.id]; });
       saving = true; render();
-      api('PATCH', '/orders/' + o.id + '/supply', { quantities: quantities, reason: reason.trim() }).then(function (res) {
+      api('PATCH', '/orders/' + o.id + '/supply', { quantities: quantities, dates: dates, reason: reason.trim() }).then(function (res) {
         saving = false;
         if (opts.onSaved) opts.onSaved(res.data.order);
       }).catch(function (e2) { saving = false; err = e2.message; render(); });

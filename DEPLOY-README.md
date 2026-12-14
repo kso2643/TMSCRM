@@ -1,3 +1,44 @@
+# Update — 14 Dec (seventh): Ordered / Supplied with dates, delete items, pending supplies, regular moving items, key customers, break button in the top bar
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+- One new file: `crm/dash-supply.js`.
+- One new column (Customer.isKey) is added by itself.
+
+## 1. Inside an order: select and delete items
+- In the order window every item has a **tick box**. Tick one or more, then press **🗑 Delete N items** at the top of the materials list.
+- Supplied quantities of deleted items go back into stock.
+- The order's status follows what is left.
+- Everything can't be deleted this way; to remove a whole order, delete the order.
+- Allowed for the order's engineer and Managers / Admins, same as editing the order.
+
+## 2. Ordered / Supplied with dates, pending days, Save at the top right
+- **Ordered / Supplied switch** on every item:
+  - **Supplied** asks for the **quantity** (change it for a partial supply) and the **date supplied**.
+  - The date can't be in the future or before the order date.
+- **Days on each item:**
+  - "Supplied in 15 days" (order date to supply date);
+  - or "Pending · 20 days since order";
+  - or "2 pending · 20 days since order" for a partial supply. It turns red after 15 days.
+- **Save button** at the **top right** of the materials list. It stays in view while you scroll the order window. The old Save at the bottom is still there.
+- **Order list:** the Materials column shows "pending N days" for orders not fully supplied. The Delivery filter has **"Not fully supplied (pending + partly)"**.
+- **Dashboard:** a **🚚 Pending supplies** card shows items not fully supplied, oldest first, with "pending N days" and "partly supplied". Click a line to open its order. Engineers see their own orders; Admins and Accounts see all.
+- **Every morning (9:30):** a **🚚 Pending supplies** alert with the count, the partly-supplied count and the oldest items. It opens the not-fully-supplied orders.
+- **Supplied master:** partly supplied lines now appear too, with their supplied quantity.
+
+## 3. Regular moving items + key customers + low-stock alert
+- **Supplied master → 🔁 Regular moving items:**
+  - items supplied to the same customer in **3 or more different months of the last 12** (Orders page + uploaded old supplies);
+  - shows months, times, quantity, per month, last supplied and stock now.
+- **⭐ Key customer:** press ☆ next to a customer to mark them (Admins). Tick **"Only key customers"** to see just theirs.
+- **+ Regular list** adds the item to that customer's regular items, so the existing restock reminders on the Orders page also cover it.
+- **Low stock:** when a key customer's regular item has **less than 50 in stock**, it shows **LOW** and the CRM sends a **⭐ Low stock for key customers** alert every morning. The limit (50) can be changed there.
+
+## 4. Break button moved to the top
+- The ☕ **Take a break** / break-timer button now sits in the **top bar**, next to the bell, in its own space. The bar's buttons move aside for it, so it no longer covers any text or button on the page.
+- On a phone it shows just the ☕ icon.
+
+---
+
 # Update — 14 Dec (sixth): Select several orders and delete them at once
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)

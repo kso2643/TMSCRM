@@ -446,6 +446,8 @@ try {
             $method === 'GET'   && $c1 === 'pending-items'                 => $ctrl->pendingItems(),
             $method === 'GET'   && $c1 === 'item-summary'                  => $ctrl->itemSummary(),
             $method === 'POST'  && $c1 === 'bulk-delete'                   => $ctrl->bulkDelete(),
+            $method === 'GET'   && $c1 === 'pending-supply'                => $ctrl->pendingSupply(),
+            $method === 'POST'  && $c1 !== '' && $c2 === 'items' && $c3 === 'delete' => $ctrl->deleteItems($c1),
             $method === 'PATCH' && $c1 !== '' && $c2 === 'items' && $c3 !== '' && $c4 === 'confirm' => $ctrl->confirmItem($c1, $c3),
             $method === 'POST'  && $c1 === 'items-parse'                   => $ctrl->itemsParse(),
             $method === 'GET'   && $c1 !== '' && $c2 === 'pdf'             => $ctrl->pdf($c1),
@@ -805,6 +807,9 @@ try {
         match (true) {
             $method === 'GET'    && $c1 === ''        => $ctrl->index(),
             $method === 'GET'    && $c1 === 'export'  => $ctrl->export(),
+            $method === 'GET'    && $c1 === 'regular' => $ctrl->regular(),
+            $method === 'POST'   && $c1 === 'key-customer' => $ctrl->keyCustomer(),
+            $method === 'POST'   && $c1 === 'low-limit'    => $ctrl->setLowLimit(),
             $method === 'DELETE' && $c1 !== ''        => $ctrl->delete($c1),
             default => sendError('Route not found', 404),
         };

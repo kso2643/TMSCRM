@@ -577,6 +577,9 @@
       'background:#fff;color:#0f172a;border:1px solid #e2e8f0;box-shadow:0 8px 24px rgba(15,23,42,.18);font-size:13px;font-weight:600}' +
       '.pill.on{background:#fffbeb;border-color:#fcd34d}.pill button{font:600 12px/1 inherit;border:0;border-radius:999px;padding:7px 11px;cursor:pointer;background:#1e3a5f;color:#fff}' +
       '.pill .t{font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,monospace}' +
+      /* v11.76: in the top bar (a slot is kept for it there, so nothing on the page is covered) */
+      '.pill.top{bottom:auto !important;left:auto;box-shadow:none;padding:3px 4px 3px 10px;font-size:12px;height:34px}.pill.top button{padding:6px 10px}' +
+      '.pill.top.mini{padding:3px}.pill.top.mini .lbl{display:none}' +
       '.menu{display:flex;gap:6px}.menu button{background:#f1f5f9;color:#1e3a5f}' +
       '.ban{position:fixed;top:0;left:0;right:0;z-index:2147482600;background:#dc2626;color:#fff;font-size:13px;font-weight:600;padding:9px 16px;text-align:center}' +
       '.ban button{margin-left:10px;font:600 12px/1 inherit;border:0;border-radius:6px;padding:6px 10px;background:#fff;color:#b91c1c;cursor:pointer}';
@@ -743,9 +746,10 @@
     if (sidebarShown) pill.style.left = '272px';                 // just right of the sidebar
     else if (document.getElementById('crm-nav-drawer')) pill.style.bottom = '70px'; // above the Menu button
     pill.setAttribute('data-base', pill.style.bottom || '16px');
+    if (breakSlot()) { pill.classList.add('top'); if (window.innerWidth < 640) pill.classList.add('mini'); }
     if (trk.active) {
       var a = trk.active;
-      var label = mkEl('span', '', (a.type === 'LUNCH' ? '🍽 Lunch break ' : '☕ Tea break '));
+      var label = mkEl('span', '', ''); label.appendChild(mkEl('span', '', a.type === 'LUNCH' ? '🍽 ' : '☕ ')); label.appendChild(mkEl('span', 'lbl', a.type === 'LUNCH' ? 'Lunch break ' : 'Tea break '));
       var t = mkEl('span', 't');
       var base = a.seconds, t0 = a.fetchedAt || Date.now();
       function tick() { var sec = base + Math.floor((Date.now() - t0) / 1000); t.textContent = Math.floor(sec / 60) + ':' + ('0' + sec % 60).slice(-2); }
@@ -757,7 +761,7 @@
       });
       label.appendChild(t); pill.appendChild(label); pill.appendChild(end);
     } else {
-      var take = mkEl('button', '', '☕ Take a break');
+      var take = mkEl('button', '', ''); take.appendChild(document.createTextNode('☕')); take.appendChild(mkEl('span', 'lbl', ' Take a break')); take.title = 'Take a break';
       take.addEventListener('click', function () {
         pill.innerHTML = '';
         var menu = mkEl('span', 'menu');
@@ -773,11 +777,41 @@
         x.addEventListener('click', renderPill);
         menu.appendChild(x);
         pill.appendChild(menu);
+        placePill();
       });
       pill.appendChild(take);
     }
     r.appendChild(pill);
+    placePill();
   }
+  /* v11.76: the break button sits in the top bar, in a slot made next to the bell / quick search,
+     so the header items move aside for it and no text on the page is hidden behind it. */
+  function breakSlot() {
+    var slot = document.getElementById('crm-break-slot');
+    if (slot && slot.isConnected && slot.closest('header')) return slot;
+    var qs = Array.prototype.filter.call(document.querySelectorAll('header button, header a'), function (x) { return /Quick search/i.test(x.textContent || '') || x.hasAttribute('data-quick-search'); })[0];
+    if (!qs) return null;
+    var hdr = qs.closest('header');
+    var bell = document.getElementById('crm-bell') || Array.prototype.filter.call(hdr.querySelectorAll('a[href="/alerts/"], a[href="/alerts"]'), function (x) { return !x.closest('nav'); })[0];
+    var before = bell && bell.parentNode === qs.parentNode ? bell : qs;
+    slot = document.createElement('span'); slot.id = 'crm-break-slot';
+    slot.style.cssText = 'display:inline-block;flex:none;height:34px;width:0;margin-right:.4rem';
+    before.parentNode.insertBefore(slot, before);
+    return slot;
+  }
+  function placePill() {
+    var pl = tRoot && tRoot.querySelector('.pill');
+    if (!pl) { var old = document.getElementById('crm-break-slot'); if (old) old.style.width = '0'; return; }
+    var slot = breakSlot();
+    if (!slot) { pl.classList.remove('top', 'mini'); return; }
+    if (!pl.classList.contains('top')) { pl.classList.add('top'); if (window.innerWidth < 640) pl.classList.add('mini'); }
+    var w = Math.ceil(pl.getBoundingClientRect().width);
+    if (slot.style.width !== w + 'px') slot.style.width = w + 'px';
+    var r = slot.getBoundingClientRect();
+    pl.style.left = Math.round(r.left) + 'px';
+    pl.style.top = Math.round(r.top + (r.height - pl.getBoundingClientRect().height) / 2) + 'px';
+  }
+  window.addEventListener('resize', function () { var pl = tRoot && tRoot.querySelector('.pill'); if (pl && pl.classList.contains('top')) { pl.classList.toggle('mini', window.innerWidth < 640); placePill(); } });
 
   function startTracking() {
     installPunchLocationHook();
@@ -808,6 +842,8 @@
     PRICE_REQUEST_REMINDER: { color: '#dc2626', icon: '⏰' },
     STOCK_LOW:              { color: '#ea580c', icon: '📦' },
     RESTOCK_NEEDED:         { color: '#b45309', icon: '🔁' },
+    SUPPLY_PENDING:         { color: '#0369a1', icon: '🚚' },
+    KEY_LOW_STOCK:          { color: '#dc2626', icon: '⭐' },
     STOCK_CHECK:            { color: '#0d9488', icon: '🗂' },
     PRICE_REQUEST_ANSWERED: { color: '#16a34a', icon: '₹' },
     TRIAL_REQUESTED:        { color: '#7c3aed', icon: '🧪' },
@@ -997,6 +1033,7 @@
       if (r.height && r.bottom > window.innerHeight - 40 && r.top < window.innerHeight) bar = r;
     });
     var pl = tRoot && tRoot.querySelector('.pill');
+    if (pl && (pl.classList.contains('top') || breakSlot())) { placePill(); pl = null; }
     if (pl) {
       var base = parseInt(pl.getAttribute('data-base') || '16', 10);
       pl.style.bottom = (bar ? Math.max(base, Math.ceil(window.innerHeight - bar.top) + 10) : base) + 'px';

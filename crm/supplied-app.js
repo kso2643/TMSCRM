@@ -6,8 +6,9 @@
   'use strict';
   var API = 'https://api.apjtech.in';
   function token() { try { return localStorage.getItem('crm_token'); } catch (e) { return null; } }
-  function api(method, path) {
-    return fetch(API + '/api' + path, { method: method, headers: { Authorization: 'Bearer ' + (token() || '') } }).then(function (r) {
+  function api(method, path, body) {
+    var h = { Authorization: 'Bearer ' + (token() || '') }; if (body) h['Content-Type'] = 'application/json';
+    return fetch(API + '/api' + path, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (r.status === 401) location.href = '/login/';
         if (!r.ok || j.success === false) throw new Error((j && j.message) || 'Request failed (' + r.status + ')');
@@ -57,6 +58,8 @@
 
   var f = { from: '', to: '', customer: '', q: '', firm: '', source: '' }, view = 'lines', D = null, root;
   try { var sv = JSON.parse(sessionStorage.getItem('sm-f') || 'null'); if (sv) f = Object.assign(f, sv); view = sessionStorage.getItem('sm-view') || 'lines'; } catch (e) {}
+  if (location.hash === '#regular') view = 'regular';   // v11.76: from the "low stock for key customers" alert
+  var R = null, keyOnly = false;
   function qs() { return Object.keys(f).filter(function (k) { return f[k]; }).map(function (k) { return k + '=' + encodeURIComponent(f[k]); }).join('&'); }
   function save() { try { sessionStorage.setItem('sm-f', JSON.stringify(f)); sessionStorage.setItem('sm-view', view); } catch (e) {} }
 
@@ -95,6 +98,47 @@
       var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'supplied-master-' + new Date().toISOString().slice(0, 10) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
     }).catch(function (e) { toast(e.message, true); });
   }
+
+  /* v11.76: items supplied to a customer again and again (3+ different months in the last 12),
+     key customers (⭐), and the low-stock limit for their regular items (default 50) */
+  function regularView(card) {
+    clear(card).appendChild(el('div', { class: 'sm-empty', text: 'Finding regular moving items…' }));
+    api('GET', '/supplied/regular' + (keyOnly ? '?keyOnly=1' : '')).then(function (j) { R = j.data; drawRegular(card); })
+      .catch(function (e) { clear(card).appendChild(el('div', { class: 'sm-empty', text: e.message })); });
+  }
+  function drawRegular(card) {
+    clear(card);
+    var c = R.counts, lim = R.lowLimit;
+    var only = el('input', { type: 'checkbox', id: 'sm-key-only' }); only.checked = keyOnly; only.onchange = function () { keyOnly = only.checked; regularView(card); };
+    var limI = el('input', { type: 'number', min: '0', step: 'any', id: 'sm-low-limit', value: String(lim), style: 'width:5.5rem;border:1px solid #cbd5e1;border-radius:.45rem;padding:.25rem .4rem' });
+    card.appendChild(el('div', { style: 'display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;padding:.7rem .9rem;border-bottom:1px solid #e2e8f0' }, [
+      el('span', { class: 'sub', id: 'sm-reg-counts', text: c.items + ' regular moving item' + (c.items === 1 ? '' : 's') + ' · ' + c.key + ' for ⭐ key customers · ' + c.keyLow + ' of them low' }),
+      el('label', { class: 'sub', style: 'display:flex;gap:.35rem;align-items:center' }, [only, 'Only ⭐ key customers']),
+      el('span', { style: 'margin-left:auto;display:flex;gap:.35rem;align-items:center;font-size:.8rem;color:#64748b' }, ['Low-stock alert below ', limI,
+        R.canEdit ? el('button', { class: 'sm-btn sm', type: 'button', id: 'sm-low-save', text: 'Save', onclick: function () {
+          api('POST', '/supplied/low-limit', { limit: Number(limI.value) }).then(function (j2) { toast(j2.message); regularView(card); }).catch(function (e) { toast(e.message, true); }); } }) : null])]));
+    card.appendChild(el('p', { class: 'sub', style: 'margin:.6rem .9rem', text: 'Items supplied to the same customer in 3 or more different months of the last 12 months (Orders page + uploaded old supplies). Mark your key customers with ⭐ — every morning the CRM alerts when a key customer’s regular item has less than ' + lim + ' in stock.' }));
+    if (!R.items.length) { card.appendChild(el('div', { class: 'sm-empty', text: keyOnly ? 'No regular items for key customers yet — mark key customers with ⭐ first.' : 'No item has been supplied in 3 different months yet.' })); return; }
+    card.appendChild(el('div', { class: 'sm-tw' }, [el('table', { class: 'sm-t', id: 'sm-regular' }, [
+      el('thead', {}, [el('tr', {}, ['Customer', 'Item', 'Months', 'Times', 'Qty (12 mo)', 'Per month', 'Last supplied', 'Stock now', ''].map(function (h, i) { return el('th', { class: i >= 2 && i <= 7 ? 'n' : '', text: h }); }))]),
+      el('tbody', {}, R.items.map(function (x) {
+        var star = el('button', { class: 'sm-btn sm', type: 'button', 'data-sm-key': x.customerId || '', title: x.isKey ? 'Key customer — click to remove' : 'Mark as key customer', style: x.isKey ? 'color:#b45309;border-color:#fcd34d;background:#fffbeb' : '',
+          text: x.isKey ? '⭐ Key' : '☆', disabled: R.canEdit && x.customerId ? null : '', onclick: function () {
+            api('POST', '/supplied/key-customer', { customerId: x.customerId, isKey: !x.isKey }).then(function (j2) { toast(j2.message); regularView(card); }).catch(function (e) { toast(e.message, true); }); } });
+        var stockTxt = x.stock === null ? 'not in stock list' : qty(x.stock);
+        return el('tr', { 'data-sm-reg': (x.itemCode || x.productName) + '|' + x.customerName, style: x.isKey && x.low ? 'background:#fef2f2' : '' }, [
+          el('td', {}, [el('div', { style: 'display:flex;gap:.4rem;align-items:center' }, [star, el('b', { text: x.customerName })])]),
+          el('td', {}, [el('div', { text: x.productName }), el('div', { class: 'sub', text: [x.itemCode, x.brand].filter(Boolean).join(' · ') }), x.onRegularList ? el('span', { class: 'sm-b', style: '--c:#0f766e', text: 'on the regular list' }) : null]),
+          el('td', { class: 'n', text: String(x.monthsCount) }), el('td', { class: 'n', text: String(x.times) }),
+          el('td', { class: 'n', text: qty(x.qty) + ' ' + (x.unit || '') }), el('td', { class: 'n', text: qty(x.perMonth) }),
+          el('td', { class: 'n', text: dmy(x.last) }),
+          el('td', { class: 'n' }, [el('b', { style: x.low ? 'color:#b91c1c' : '', text: stockTxt }), x.low ? el('div', { class: 'sm-b', style: '--c:#dc2626', 'data-sm-low': '1', text: 'LOW · below ' + lim }) : null]),
+          el('td', {}, [!x.onRegularList && x.customerId && x.itemCode ? el('button', { class: 'sm-btn sm', type: 'button', 'data-sm-addreg': x.itemCode, title: 'Add to this customer’s regular items (restock reminders on the Orders page)', text: '+ Regular list', onclick: function () {
+            api('POST', '/regular-items', { customerId: x.customerId, itemCode: x.itemCode, productName: x.productName, brand: x.brand, usualQty: Math.round(x.qty / Math.max(1, x.times) * 100) / 100 })
+              .then(function (j2) { toast(j2.message); regularView(card); }).catch(function (e) { toast(e.message, true); }); } }) : null])]);
+      }))])]));
+  }
+
   function draw() {
     var body = clear(document.getElementById('sm-body')), T = D.totals;
     function kpi(l, v, s) { return el('div', { class: 'sm-kpi' }, [el('span', { text: l }), el('b', { text: v }), s ? el('small', { text: s }) : null]); }
@@ -104,12 +148,13 @@
       kpi('From', T.fromOrders + ' Orders · ' + T.uploaded + ' uploaded', 'old data: ⬆ Upload Excel next to the title')
     ]));
     var tabs = el('div', { class: 'sm-tabs', role: 'tablist' });
-    [['lines', '📋 Item lines'], ['customers', '🏢 Customer-wise'], ['items', '🔩 Item-wise']].forEach(function (t) {
+    [['lines', '📋 Item lines'], ['customers', '🏢 Customer-wise'], ['items', '🔩 Item-wise'], ['regular', '🔁 Regular moving items']].forEach(function (t) {
       tabs.appendChild(el('button', { type: 'button', class: view === t[0] ? 'on' : '', 'data-sm-view': t[0], text: t[1], onclick: function () { view = t[0]; save(); draw(); } }));
     });
     body.appendChild(tabs);
     var card = el('div', { class: 'sm-card' });
     body.appendChild(card);
+    if (view === 'regular') { regularView(card); return; }
     if (!T.lines) { card.appendChild(el('div', { class: 'sm-empty' }, [el('p', { text: 'Nothing supplied in this selection.' }), el('p', { class: 'sub', text: 'Mark items supplied on the Orders page, or upload your old supplies with ⬇ Template → fill → ⬆ Upload Excel (next to the title).' })])); return; }
     if (view === 'customers') {
       card.appendChild(el('div', { class: 'sm-tw' }, [el('table', { class: 'sm-t', id: 'sm-cust' }, [

@@ -948,7 +948,8 @@ class OrderController
         if (qp('from')) { $where[] = 'o.orderDate>=?'; $params[] = to_date_only(qp('from')); }
         if (qp('to'))   { $where[] = 'o.orderDate<=?'; $params[] = to_date_only(qp('to')); }
         if (qp('engineerId'))     { $where[] = 'o.engineerId=?';     $params[] = qp('engineerId'); }
-        if (qp('deliveryStatus')) { $where[] = 'o.deliveryStatus=?'; $params[] = qp('deliveryStatus'); }
+        if (qp('deliveryStatus') === 'OPEN') $where[] = "o.deliveryStatus IN ('PENDING','PARTIALLY_DELIVERED','NOT_DELIVERED')";   // v11.76: not fully supplied
+        elseif (qp('deliveryStatus')) { $where[] = 'o.deliveryStatus=?'; $params[] = qp('deliveryStatus'); }
         if (qp('procurementStatus')) { $where[] = 'o.procurementStatus=?'; $params[] = qp('procurementStatus'); }
         if (qp('proformaStatus'))    { $where[] = 'o.proformaStatus=?';    $params[] = qp('proformaStatus'); }
         if (qp('orderType'))      { $where[] = 'o.orderType=?';      $params[] = qp('orderType'); }
@@ -1303,8 +1304,21 @@ class OrderController
                     : 'Nothing is supplied — please give a reason for the non-delivery.', 400);
             }
         }
+        // v11.76: the date each line was supplied (Supplied → date); not in the future, not before the order
+        $dmap = $b['dates'] ?? null;
+        if (is_string($dmap)) { $d = json_decode($dmap, true); $dmap = is_array($d) ? $d : null; }
+        $lineDate = [];
+        $orderDay = substr((string) $row['orderDate'], 0, 10);
+        if (is_array($dmap)) foreach ($items as $it) {
+            if (!isset($dmap[$it['id']]) || ($want[$it['id']] ?? 0) <= 0) continue;
+            $dd = to_date_only($dmap[$it['id']]);
+            if (!$dd) continue;
+            if ($dd > date('Y-m-d')) sendError($it['itemCode'] . ': the supplied date cannot be in the future.', 400);
+            if ($orderDay && $dd < $orderDay) sendError($it['itemCode'] . ': the supplied date is before the order date (' . date('j M Y', strtotime($orderDay)) . ').', 400);
+            $lineDate[$it['id']] = $dd;
+        }
         $deliveredDate = $status === 'NOT_DELIVERED' ? null
-            : (to_date_only($b['deliveredDate'] ?? null) ?? (new DateTime('now'))->format('Y-m-d'));
+            : (to_date_only($b['deliveredDate'] ?? null) ?? ($lineDate ? max($lineDate) : (new DateTime('now'))->format('Y-m-d')));
 
         $now = now_sql();
         $upd = db()->prepare(
@@ -1317,6 +1331,7 @@ class OrderController
             $on = $v >= (float) $it['quantity'];
             // Keep the original timestamp for lines that already had something supplied.
             $at = $v > 0 ? (self::suppliedQty($it) > 0 && $it['suppliedAt'] ? $it['suppliedAt'] : $now) : null;
+            if ($v > 0 && isset($lineDate[$it['id']])) $at = $lineDate[$it['id']] . (substr((string) $at, 0, 10) === $lineDate[$it['id']] ? substr((string) $at, 10) : ' 10:00:00');
             // A line can't be supplied without having been procured — bring its procurement status along.
             $upd->execute([$on ? 1 : 0, $at, $v > 0 ? $v : null, $v > 0 ? 1 : 0, $it['id'], $id]);
         }
@@ -1328,6 +1343,76 @@ class OrderController
         StockLedger::syncOrder($id, $auth['id']); // supplied quantities come out of stock (undo puts them back)
         log_activity($auth['id'], 'ORDER_SUPPLY_UPDATED', 'CustomerOrder', $id, ['status' => $status, 'supplied' => $ticked, 'of' => $total, 'qty' => array_sum($want)]);
         $this->show($id);
+    }
+
+    // POST /api/orders/:id/items/delete  { itemIds: [...] } — v11.76: remove several lines from an order
+    public function deleteItems(string $id): void
+    {
+        $auth = authenticate();
+        $row = $this->fetchRow($id);
+        if (!$row) sendError('Order not found.', 404);
+        if (!$this->canEdit($auth, $row)) sendError('Not authorized to change this order.', 403);
+        $ids = array_values(array_unique(array_filter(array_map('strval', (array) (request_body()['itemIds'] ?? [])))));
+        if (!$ids) sendError('Tick the items to delete.', 400);
+        $items = $this->fetchItems($id);
+        $known = array_column($items, 'id');
+        foreach ($ids as $x) if (!in_array($x, $known, true)) sendError('One of the ticked items is not on this order.', 400);
+        if (count($ids) >= count($items)) sendError('An order needs at least one item — to remove everything, delete the whole order.', 400);
+        $gone = array_values(array_filter($items, fn($it) => in_array($it['id'], $ids, true)));
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        db()->prepare("DELETE FROM `CustomerOrderItem` WHERE orderId=? AND id IN ($in)")->execute(array_merge([$id], $ids));
+        // delivery status follows what is left
+        $left = $this->fetchItems($id);
+        $full = count(array_filter($left, fn($it) => self::suppliedQty($it) >= (float) $it['quantity']));
+        $any = array_sum(array_map(fn($it) => self::suppliedQty($it), $left)) > 0;
+        $status = $full === count($left) ? 'DELIVERED' : ($any ? 'PARTIALLY_DELIVERED' : ($row['deliveryStatus'] === 'NOT_DELIVERED' ? 'NOT_DELIVERED' : 'PENDING'));
+        db()->prepare('UPDATE `CustomerOrder` SET deliveryStatus=?, updatedAt=? WHERE id=?')->execute([$status, now_sql(), $id]);
+        StockLedger::syncOrder($id, $auth['id']);   // supplied quantities of removed lines go back into stock
+        log_activity($auth['id'], 'ORDER_ITEMS_DELETED', 'CustomerOrder', $id, ['items' => array_map(fn($it) => ($it['itemCode'] ?: '') . ' ' . $it['productName'], $gone)]);
+        $this->show($id);
+    }
+
+    /**
+     * v11.76: every order line not fully supplied yet (pending or partly supplied), oldest first.
+     * $engineerId limits it to one engineer's orders.
+     */
+    public static function pendingSupplyLines(?string $engineerId = null, int $limit = 500): array
+    {
+        $w = ["o.deliveryStatus IN ('PENDING','PARTIALLY_DELIVERED','NOT_DELIVERED')", 'i.supplied=0', 'o.importedAt IS NULL'];
+        $p = [];
+        if ($engineerId) { $w[] = 'o.engineerId=?'; $p[] = $engineerId; }
+        try {
+            $s = db()->prepare("SELECT i.id, i.itemCode, i.productName, i.quantity, COALESCE(i.suppliedQty,0) AS suppliedQty, i.unit, i.suppliedAt,
+                                       o.id AS orderId, o.orderNo, o.orderDate, o.deliveryStatus, c.companyName, u.name AS engineerName
+                                FROM `CustomerOrderItem` i JOIN `CustomerOrder` o ON o.id=i.orderId LEFT JOIN `Customer` c ON c.id=o.customerId LEFT JOIN `User` u ON u.id=o.engineerId
+                                WHERE " . implode(' AND ', $w) . " ORDER BY o.orderDate ASC, o.orderNo LIMIT $limit");
+            $s->execute($p);
+        } catch (Throwable $e) {   // importedAt not there yet
+            $s = db()->prepare("SELECT i.id, i.itemCode, i.productName, i.quantity, COALESCE(i.suppliedQty,0) AS suppliedQty, i.unit, i.suppliedAt,
+                                       o.id AS orderId, o.orderNo, o.orderDate, o.deliveryStatus, c.companyName, u.name AS engineerName
+                                FROM `CustomerOrderItem` i JOIN `CustomerOrder` o ON o.id=i.orderId LEFT JOIN `Customer` c ON c.id=o.customerId LEFT JOIN `User` u ON u.id=o.engineerId
+                                WHERE " . implode(' AND ', array_slice($w, 0, 2)) . ($engineerId ? ' AND o.engineerId=?' : '') . " ORDER BY o.orderDate ASC LIMIT $limit");
+            $s->execute($p);
+        }
+        $today = strtotime(date('Y-m-d'));
+        return array_map(function ($r) use ($today) {
+            $q = (float) $r['quantity']; $sq = (float) $r['suppliedQty'];
+            return ['id' => $r['id'], 'orderId' => $r['orderId'], 'orderNo' => $r['orderNo'], 'customer' => $r['companyName'], 'engineer' => $r['engineerName'],
+                    'itemCode' => $r['itemCode'], 'productName' => $r['productName'], 'unit' => $r['unit'], 'quantity' => $q, 'supplied' => $sq, 'pending' => round($q - $sq, 2),
+                    'partly' => $sq > 0, 'orderDate' => substr((string) $r['orderDate'], 0, 10), 'lastSupplied' => $r['suppliedAt'] ? substr($r['suppliedAt'], 0, 10) : null,
+                    'pendingDays' => max(0, (int) floor(($today - strtotime(substr((string) $r['orderDate'], 0, 10))) / 86400))];
+        }, $s->fetchAll());
+    }
+
+    // GET /api/orders/pending-supply — for the Dashboard card (engineers: their own orders)
+    public function pendingSupply(): void
+    {
+        $auth = authenticate();
+        $lines = self::pendingSupplyLines(is_admin_tier($auth['role']) || $auth['role'] === 'ACCOUNTS' ? null : $auth['id']);
+        usort($lines, fn($a, $b) => [$b['pendingDays'], $a['orderNo']] <=> [$a['pendingDays'], $b['orderNo']]);
+        $orders = count(array_unique(array_column($lines, 'orderId')));
+        sendSuccess(['lines' => array_slice($lines, 0, 50), 'totalLines' => count($lines), 'orders' => $orders,
+                     'partly' => count(array_filter($lines, fn($l) => $l['partly'])), 'oldestDays' => $lines ? max(array_column($lines, 'pendingDays')) : 0]);
     }
 
     // PATCH /api/orders/:id/proforma — body { proformaStatus: NOT_CONFIRMED|CONFIRMED }
