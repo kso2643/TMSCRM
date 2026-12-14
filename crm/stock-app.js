@@ -112,6 +112,8 @@
       '.dark .st-pend input,.dark .st-pend textarea{background:#0f172a;color:#e2e8f0;border-color:#475569}.st-pacts{display:flex;flex-direction:column;gap:.3rem;align-items:stretch;min-width:9.5rem}',
       '.st-src{display:inline-block;font-size:.7rem;font-weight:700;padding:.1rem .45rem;border-radius:999px;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}',
       '.st-desc-counts{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem}',
+      '.st-keylow{margin-bottom:.9rem;border:1px solid #fca5a5 !important}.st-keylow>summary{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.7rem 1rem;background:#fef2f2;cursor:pointer;list-style:none;color:#7f1d1d}',
+      '.dark .st-keylow>summary{background:rgba(239,68,68,.12);color:#fecaca}.st-keylow-tag{display:inline-block;margin-top:.2rem;font-size:.68rem;font-weight:700;color:#b91c1c;background:#fee2e2;border-radius:999px;padding:.05rem .45rem}',
       '.st-dupnote{font-size:.75rem;color:#b45309;margin-top:.25rem;font-weight:600}.st-desc{font-size:.74rem;color:#475569;margin-top:.15rem;white-space:pre-line}.dark .st-desc{color:#94a3b8}',
       '.st-dupbox{margin-bottom:.9rem;border:1px solid #fca5a5 !important}.st-dupbox>summary{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.65rem 1rem;background:#fef2f2;cursor:pointer;list-style:none;color:#991b1b}',
       '.dark .st-dupbox>summary{background:rgba(239,68,68,.12);color:#fca5a5}.st-descgrp{margin-bottom:.8rem}.st-descgrp-h{display:flex;gap:.6rem;align-items:center;padding:.6rem .9rem;border-bottom:1px solid #e2e8f0}',
@@ -173,6 +175,7 @@
   var f = { search: '', brand: '', loc: '', status: '', inStock: false };
   var view = 'items', brands = null, openBrands = {}, brandItems = {}, brandSearch = '';
   var pend = null, pendTab = 'PENDING', dups = [], cat = null, catQ = '', catBrand = '', catMissing = false;   // v11.73
+  var keyReg = null, keyLowByCode = {};   // v11.78: key customers' regular items (from Supplied master)
   try { if (localStorage.getItem('crm_stock_view') === 'brands') view = 'brands'; } catch (e) {}
 
   function field(label, input, req, wide) {
@@ -574,7 +577,8 @@
       ]);
       return el('tr', { 'data-code': it.itemCode }, [
         el('td', { class: 'l item' }, [el('div', { style: 'font-weight:600', text: it.itemCode }), el('div', { class: 'sub', text: it.itemName + (it.itemGroup ? ' · ' + it.itemGroup : '') }),
-          it.description ? el('div', { class: 'sub st-desc', 'data-desc': it.itemCode, text: it.description }) : null, it.extraInfo ? el('div', { class: 'sub', style: 'font-size:.7rem;max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', title: it.extraInfo, text: it.extraInfo }) : null]),
+          it.description ? el('div', { class: 'sub st-desc', 'data-desc': it.itemCode, text: it.description }) : null,
+          keyLowFor(it.itemCode) ? el('span', { class: 'st-keylow-tag', 'data-keylow': it.itemCode, title: keyLowFor(it.itemCode).map(function (x) { return x.customerName + ' — about ' + qty(x.perMonth) + ' ' + (x.unit || '') + ' a month'; }).join('\n'), text: '⭐ low for ' + keyLowFor(it.itemCode).map(function (x) { return x.customerName; }).join(', ') }) : null, it.extraInfo ? el('div', { class: 'sub', style: 'font-size:.7rem;max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', title: it.extraInfo, text: it.extraInfo }) : null]),
         el('td', { class: 'l' }, [el('span', { class: 'st-brand' + (it.brand ? '' : ' none'), text: it.brand || '—' })]),
         num(it.handStock, 'loc')
       ].concat(locals.map(function (c) { return num((it.localByCity || {})[c], 'loc'); })).concat(states.map(function (s) { return num((it.stateStock || {})[s], 'loc'); })).concat([
@@ -624,7 +628,7 @@
           canEdit ? el('button', { class: 'st-btn pri', id: 'st-upload', text: '⬆ Upload stock', onclick: uploadDialog }) : null
         ])
       ]),
-      pendingPanel(), dupPanel(), checkBar(), remindBar(), tiles(), viewTabs(),
+      pendingPanel(), dupPanel(), checkBar(), remindBar(), keyLowPanel(), tiles(), viewTabs(),
       view === 'brands' ? brandView() : view === 'desc' ? descView() : el('div', {}, [filters(), el('div', { class: 'st-card', id: 'st-list' }, [table()])])
     ]));
   }
@@ -880,6 +884,37 @@
         msg]),
       [el('button', { class: 'st-btn', text: 'Close', onclick: function () { d.close(); } }), chk, save], true);
   }
+
+  /* v11.78: key customers' regular moving items with stock below the limit (Supplied master) */
+  function keyLowFor(code) { return keyLowByCode[String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')] || null; }
+  function keyLowPanel() {
+    if (!keyReg) return null;
+    var lim = keyReg.lowLimit, low = (keyReg.items || []).filter(function (x) { return x.low; });
+    if (!low.length) return null;
+    var byCode = {};
+    low.forEach(function (x) { var k = String(x.itemCode || x.productName).toUpperCase(); (byCode[k] = byCode[k] || []).push(x); });
+    var rows = Object.keys(byCode).map(function (k) {
+      var g = byCode[k], x = g[0], st = items.filter(function (i) { return String(i.itemCode).toUpperCase().replace(/[^A-Z0-9]/g, '') === k.replace(/[^A-Z0-9]/g, ''); })[0] || null;
+      var perMonth = g.reduce(function (a, y) { return a + (Number(y.perMonth) || 0); }, 0);
+      return el('tr', { 'data-keylow-row': x.itemCode || x.productName }, [
+        el('td', { class: 'l' }, [el('b', { text: x.itemCode || '—' }), el('div', { class: 'sub', text: x.productName + (x.brand ? ' · ' + x.brand : '') })]),
+        el('td', { class: 'l' }, g.map(function (y) { return el('div', { text: '⭐ ' + y.customerName }); })),
+        el('td', {}, [el('span', { class: 'st-badge OUT', text: (x.stock === null ? '—' : qty(x.stock)) + ' left' })]),
+        el('td', { text: qty(perMonth) + ' ' + (x.unit || '') + ' / month' }),
+        el('td', { text: perMonth > 0 && x.stock !== null ? (Math.round(x.stock / perMonth * 10) / 10) + ' months' : '—' }),
+        el('td', {}, [el('div', { class: 'st-rowacts' }, [
+          canEdit && st ? el('button', { class: 'st-btn sm ico', title: 'Add stock / adjust', 'data-keylow-adjust': x.itemCode, text: '±', onclick: function () { adjustDialog(st); } }) : null,
+          el('button', { class: 'st-btn sm', title: 'Show this item in the list below', text: 'Show', onclick: function () { f.search = x.itemCode || x.productName; view = 'items'; var s2 = document.getElementById('st-search'); if (s2) s2.value = f.search; loadItems(); setTimeout(function () { var l = document.getElementById('st-list'); if (l) l.scrollIntoView({ behavior: 'smooth' }); }, 300); } })])])
+      ]);
+    });
+    return el('details', { class: 'st-card st-keylow', id: 'st-keylow', open: '' }, [
+      el('summary', {}, [el('span', { class: 'st-pcount', style: 'background:#dc2626', text: String(rows.length) }), el('b', { text: '⭐ Low stock for key customers' }),
+        el('span', { class: 'hint', style: 'margin:0', text: 'Regular moving items of your key customers with less than ' + lim + ' in stock — restock before they run out.' }),
+        el('a', { href: '/orders/supplied/#regular', style: 'margin-left:auto;font-size:.82rem;font-weight:600;color:#b91c1c', text: 'Regular moving items →' })]),
+      el('div', { class: 'st-tw' }, [el('table', { class: 'st-table', id: 'st-keylow-table' }, [
+        el('thead', {}, [el('tr', {}, ['Item', 'Key customer', 'Stock now', 'They take', 'Lasts about', ''].map(function (h, i) { return el('th', { class: i < 2 ? 'l' : '', text: h }); }))]),
+        el('tbody', {}, rows)])])]);
+  }
   /* brand-wise, item-code-wise descriptions */
   function loadCatalogue() {
     var q = '?search=' + encodeURIComponent(catQ) + (catBrand ? '&brand=' + encodeURIComponent(catBrand) : '') + (catMissing ? '&missing=1' : '');
@@ -934,7 +969,10 @@
   function loadAll() {
     return Promise.all([api('GET', '/products/stock/meta'), api('GET', '/products/stock/stats'), api('GET', '/products/stock/alerts').catch(function () { return { data: null }; }),
       api('GET', '/products/stock' + itemsQuery()), api('GET', '/products/stock/check').catch(function () { return { data: null }; }),
-      api('GET', '/products/stock/pending?status=' + pendTab).catch(function () { return { data: null }; }), api('GET', '/products/stock/duplicates').catch(function () { return { data: null }; })]).then(function (r) {
+      api('GET', '/products/stock/pending?status=' + pendTab).catch(function () { return { data: null }; }), api('GET', '/products/stock/duplicates').catch(function () { return { data: null }; }),
+      api('GET', '/supplied/regular?keyOnly=1').catch(function () { return { data: null }; })]).then(function (r) {
+      keyReg = r[7].data; keyLowByCode = {};
+      ((keyReg && keyReg.items) || []).forEach(function (x) { if (x.low && x.itemCode) { var k = String(x.itemCode).toUpperCase().replace(/[^A-Z0-9]/g, ''); (keyLowByCode[k] = keyLowByCode[k] || []).push(x); } });
       meta = r[0].data; stats = r[1].data; alerts = r[2].data; check = r[4].data; pend = r[5].data; dups = (r[6].data && r[6].data.groups) || [];
       var d = r[3].data; items = Array.isArray(d) ? d : (d && (d.items || d.data)) || [];
       brands = null; brandItems = {};

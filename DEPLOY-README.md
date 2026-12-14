@@ -1,3 +1,25 @@
+# Update — 14 Dec (ninth): Key customers' low stock on the Stock page
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+
+- The **Stock page** now has a red **⭐ Low stock for key customers** box above the stock figures.
+- **What it lists:** each regular moving item of a key customer that has less than the low-stock limit in stock (50 unless changed in Supplied master).
+- **Each item shows:**
+  - the item code / name / brand;
+  - which **key customers** take it;
+  - **stock now** ("15 left");
+  - how much **they take per month**;
+  - roughly **how long the stock lasts** (e.g. "2 months").
+- **Buttons:**
+  - **±** opens Add / adjust stock for that item.
+  - **Show** filters the stock list to it.
+  - **Regular moving items →** opens Supplied master.
+- **In the stock list itself,** those items carry a red tag **"⭐ low for <customer>"** under the name (hover to see how much each customer takes a month).
+- The box only appears while something is low. It disappears by itself once the item is restocked above the limit.
+- Same list as the Dashboard card and the 9:30 "⭐ Low stock for key customers" alert.
+
+---
+
 # Update — 14 Dec (eighth): Key customers' low stock on the Dashboard
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
