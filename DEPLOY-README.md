@@ -1,3 +1,20 @@
+# Update — 14 Dec (tenth): Select several items on the Stock page
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+
+**Stock → All items**, for Admins and the Super Admin:
+- **Tick boxes:** every item has a tick box next to its code. The box in the **Item** header ticks every item shown (use search / brand / place / status first to narrow it down).
+- **Ticking:** ticked rows are highlighted. A bar shows **"N items selected"** with their codes. Ticks stay while you change filters ("… not in this view").
+- **What you can do with the ticked items:**
+  - **Set minimum stock…** — one reminder level for all of them.
+  - **Set brand…** — one brand for all of them. It is refused if it would make two items the same (same brand + same name).
+  - **⬇ Download (Excel)** — code, name, brand, description, hand / total / on order / free, minimum, net price.
+  - **🗑 Delete (N)** — **Super Admin only**. Lists them and asks you to type the number of items to confirm; deletes them with their stock history.
+  - **Clear** — untick all.
+- Sales users don't see the tick boxes. Every bulk change is written in the activity log.
+
+---
+
 # Update — 14 Dec (ninth): Key customers' low stock on the Stock page
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)

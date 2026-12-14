@@ -319,6 +319,7 @@ try {
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'brands' && $c3 === ''       => $sc->brands(),
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'brands' && $c3 === 'export' => $sc->brandsExport(),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'entry'    => $sc->entry(),
+            $method === 'POST'  && $c1 === 'stock' && $c2 === 'bulk'     => $sc->bulk(),
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'pending' && $c3 === ''          => $sc->pending(),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'pending' && $c4 === 'add'       => $sc->pendingAdd($c3),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'pending' && $c4 === 'link'      => $sc->pendingLink($c3),

@@ -1028,6 +1028,46 @@ class StockController
     }
 
     // DELETE /api/products/stock/:id
+    // POST /api/products/stock/bulk  { ids:[...], action: delete|min|brand, value } — v11.79: several ticked items at once
+    public function bulk(): void
+    {
+        $auth=authenticate(); require_admin($auth);
+        $b=request_body();
+        $ids=array_values(array_unique(array_filter(array_map('strval',(array)($b['ids']??[])))));
+        if(!$ids) sendError('Tick the items first.',400);
+        if(count($ids)>1000) sendError('At most 1000 items at a time.',400);
+        $in=implode(',',array_fill(0,count($ids),'?'));
+        $s=db()->prepare("SELECT id,itemCode FROM `Stock` WHERE id IN ($in)"); $s->execute($ids);
+        $rows=$s->fetchAll(); if(!$rows) sendError('None of the ticked items were found.',404);
+        $ids=array_column($rows,'id'); $in=implode(',',array_fill(0,count($ids),'?'));
+        $act=(string)($b['action']??'');
+        if($act==='delete'){
+            if($auth['role']!=='SUPER_ADMIN') sendError('Only the Super Admin can delete stock items.',403);
+            db()->prepare("DELETE FROM `StockLevel` WHERE stockId IN ($in)")->execute($ids);
+            db()->prepare("DELETE FROM `StockMovement` WHERE stockId IN ($in)")->execute($ids);
+            db()->prepare("DELETE FROM `Stock` WHERE id IN ($in)")->execute($ids);
+            log_activity($auth['id'],'STOCK_BULK_DELETED','Stock',null,['codes'=>array_column($rows,'itemCode')]);
+            sendSuccess(['count'=>count($ids)],count($ids).' stock item'.(count($ids)===1?'':'s').' deleted');
+        }
+        if($act==='min'){
+            $v=$b['value']??null; if(!is_numeric($v)||$v<0) sendError('Enter the minimum stock (0 or more).',400);
+            db()->prepare("UPDATE `Stock` SET minimumStock=?, lastUpdated=?, updatedAt=? WHERE id IN ($in)")->execute(array_merge([(float)$v,now_sql(),now_sql()],$ids));
+            log_activity($auth['id'],'STOCK_BULK_MIN','Stock',null,['count'=>count($ids),'min'=>(float)$v]);
+            sendSuccess(['count'=>count($ids)],'Minimum stock set to '.(float)$v.' for '.count($ids).' item'.(count($ids)===1?'':'s'));
+        }
+        if($act==='brand'){
+            $v=mb_substr(trim((string)($b['value']??'')),0,100);
+            if($v==='') sendError('Enter the brand.',400);
+            // never makes two items the same brand + name
+            $s=db()->prepare("SELECT id,itemCode,itemName FROM `Stock` WHERE id IN ($in)"); $s->execute($ids);
+            foreach($s->fetchAll() as $r){ $d=stock_find_duplicate(null,$r['itemName'],$v,$r['id']); if($d&&!in_array($d['id'],$ids,true)) sendError($r['itemCode'].' would become the same as '.$d['itemCode'].' ('.$d['itemName'].', '.$v.') — not changed.',409); }
+            db()->prepare("UPDATE `Stock` SET brand=?, lastUpdated=?, updatedAt=? WHERE id IN ($in)")->execute(array_merge([$v,now_sql(),now_sql()],$ids));
+            log_activity($auth['id'],'STOCK_BULK_BRAND','Stock',null,['count'=>count($ids),'brand'=>$v]);
+            sendSuccess(['count'=>count($ids)],'Brand set to '.$v.' for '.count($ids).' item'.(count($ids)===1?'':'s'));
+        }
+        sendError('Choose what to do with the ticked items.',400);
+    }
+
     public function delete(string $id): void
     {
         $auth=authenticate(); require_admin($auth);
