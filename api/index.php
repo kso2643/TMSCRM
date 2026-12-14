@@ -326,6 +326,8 @@ try {
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'pending' && $c4 === 'reopen'    => $sc->pendingReopen($c3),
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'duplicates'                     => $sc->duplicates(),
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'catalogue'                      => $sc->catalogue(),
+            $method === 'GET'   && $c1 === 'stock' && $c2 === 'descriptions' && $c3 === 'template' => $sc->descTemplate(),
+            $method === 'POST'  && $c1 === 'stock' && $c2 === 'descriptions' && $c3 === 'import'   => $sc->descImport(),
             $method === 'GET'   && $c1 === 'stock' && $c2 === 'check'    => $sc->checkStatus(),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'check'    => $sc->checkDone(),
             $method === 'POST'  && $c1 === 'stock' && $c2 === 'count'    => $sc->count(),

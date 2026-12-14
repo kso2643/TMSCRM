@@ -1,3 +1,31 @@
+# Update — 14 Dec (fifth): Bulk Excel upload of stock descriptions
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)
+
+**Stock → 📖 Code & description** has two new buttons:
+- **⬇ Description template:** an Excel file of your stock items (Item code, Brand, Item name, Item group, Description).
+  - It follows the filters on screen: pick a brand and/or tick "Only items without a description" to get just those.
+  - Write or correct the **Description** column.
+- **⬆ Upload descriptions** (Admins): choose the file, and it is **checked first**. Each row is shown with its current description, the new one from the file, and what will happen:
+  - **Will change**
+  - **Not in stock** (code not found)
+  - **Kept** (already has one, when "Only fill items that have no description" is ticked)
+  - **Repeated row** (the first row for an item wins)
+  - **Blank — skipped**
+  - **Same as now**
+- Nothing is saved until you press **Save N descriptions**.
+
+**Matching:**
+- By item code, ignoring spaces, dashes and capitals ("APKT 1604" = "APKT-1604").
+- A row with no code is matched by brand + item name.
+- Only the description changes. A blank description never deletes one.
+
+**Any sheet works**, e.g. a supplier price list, if it has a code column (Item code / Code / Part no. / SKU…) and a description column (Description / Specification / Details…). Every sheet in the file is read.
+
+Each upload is saved in the activity log.
+
+---
+
 # Update — 14 Dec (fourth): Stock confirmation, descriptions, no duplicates, code & description list
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)

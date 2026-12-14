@@ -111,6 +111,7 @@
       '.st-ptabs{display:flex;gap:.25rem;padding:0 .75rem;border-bottom:1px solid #e2e8f0}.st-pend td{vertical-align:top}.st-pend input,.st-pend textarea{border:1px solid #cbd5e1;border-radius:.45rem;padding:.3rem .45rem;font:inherit;font-size:.82rem;background:#fff;color:#0f172a}',
       '.dark .st-pend input,.dark .st-pend textarea{background:#0f172a;color:#e2e8f0;border-color:#475569}.st-pacts{display:flex;flex-direction:column;gap:.3rem;align-items:stretch;min-width:9.5rem}',
       '.st-src{display:inline-block;font-size:.7rem;font-weight:700;padding:.1rem .45rem;border-radius:999px;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border:1px solid color-mix(in srgb,var(--c) 30%,transparent)}',
+      '.st-desc-counts{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem}',
       '.st-dupnote{font-size:.75rem;color:#b45309;margin-top:.25rem;font-weight:600}.st-desc{font-size:.74rem;color:#475569;margin-top:.15rem;white-space:pre-line}.dark .st-desc{color:#94a3b8}',
       '.st-dupbox{margin-bottom:.9rem;border:1px solid #fca5a5 !important}.st-dupbox>summary{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.65rem 1rem;background:#fef2f2;cursor:pointer;list-style:none;color:#991b1b}',
       '.dark .st-dupbox>summary{background:rgba(239,68,68,.12);color:#fca5a5}.st-descgrp{margin-bottom:.8rem}.st-descgrp-h{display:flex;gap:.6rem;align-items:center;padding:.6rem .9rem;border-bottom:1px solid #e2e8f0}',
@@ -826,6 +827,59 @@
         }))]);
       }))])])]);
   }
+
+  /* v11.74: many descriptions at once from Excel — checked first, saved only after "Save" */
+  function descUploadDialog() {
+    var file = el('input', { type: 'file', id: 'st-desc-file', accept: '.xlsx,.csv' });
+    var only = el('input', { type: 'checkbox', id: 'st-desc-only' });
+    var msg = el('div', { id: 'st-desc-result' });
+    var chk = el('button', { class: 'st-btn', id: 'st-desc-check', text: 'Check file' });
+    var save = el('button', { class: 'st-btn pri', id: 'st-desc-save', text: 'Save descriptions', disabled: '' });
+    var LBL = { update: ['Will change', '#1d4ed8'], notFound: ['Not in stock', '#b91c1c'], kept: ['Kept (already has one)', '#64748b'], repeat: ['Repeated row', '#b45309'], blank: ['Blank — skipped', '#94a3b8'], same: ['Same as now', '#94a3b8'] };
+    function send(mode) {
+      if (!file.files[0]) { clear(msg).appendChild(el('div', { class: 'st-err', text: 'Choose the Excel file first.' })); return Promise.reject(); }
+      var fd = new FormData(); fd.append('file', file.files[0]); fd.append('mode', mode); fd.append('onlyEmpty', only.checked ? '1' : '0');
+      return api('POST', '/products/stock/descriptions/import', fd, true);
+    }
+    function show(d) {
+      clear(msg);
+      var c = d.counts;
+      msg.appendChild(el('div', { class: 'st-desc-counts', id: 'st-desc-counts' }, ['update', 'notFound', 'kept', 'repeat', 'blank', 'same'].filter(function (k) { return c[k]; }).map(function (k) {
+        return el('span', { class: 'st-src', style: '--c:' + LBL[k][1], text: LBL[k][0] + ': ' + c[k] });
+      })));
+      if (!d.rows.length) { msg.appendChild(el('div', { class: 'hint', text: 'No item rows found in the file.' })); return; }
+      msg.appendChild(el('div', { style: 'max-height:46vh;overflow:auto;border:1px solid #e2e8f0;border-radius:.6rem;margin-top:.5rem' }, [el('table', { class: 'st-table', id: 'st-desc-preview', style: 'font-size:.8rem' }, [
+        el('thead', {}, [el('tr', {}, ['Row', 'Item', 'Now', 'From the file', ''].map(function (h) { return el('th', { class: 'l', text: h }); }))]),
+        el('tbody', {}, d.rows.map(function (r) {
+          var L = LBL[r.status];
+          return el('tr', { 'data-desc-status': r.status, 'data-desc-code': r.itemCode || r.code }, [
+            el('td', { class: 'l sub', style: 'white-space:nowrap', text: (d.sheets.length > 1 ? r.sheet + ' · ' : '') + r.row }),
+            el('td', { class: 'l' }, [el('b', { text: r.itemCode || r.code }), r.itemName ? el('div', { class: 'sub', text: r.itemName + (r.brand ? ' · ' + r.brand : '') }) : null]),
+            el('td', { class: 'l sub', style: 'min-width:12rem', text: r.old || '—' }),
+            el('td', { class: 'l', style: 'min-width:14rem;' + (r.status === 'update' ? 'font-weight:600' : 'color:#64748b'), text: r.new || '—' }),
+            el('td', {}, [el('span', { class: 'st-src', style: '--c:' + L[1], text: L[0] })])]);
+        }))])]));
+    }
+    chk.onclick = function () {
+      chk.disabled = true; save.disabled = true; clear(msg).appendChild(el('div', { class: 'hint', text: 'Checking…' }));
+      send('check').then(function (j) { show(j.data); save.disabled = !j.data.counts.update; save.textContent = j.data.counts.update ? 'Save ' + j.data.counts.update + ' description' + (j.data.counts.update === 1 ? '' : 's') : 'Nothing to save'; })
+        .catch(function (e) { if (e) clear(msg).appendChild(el('div', { class: 'st-err', text: e.message })); }).then(function () { chk.disabled = false; });
+    };
+    file.onchange = function () { save.disabled = true; save.textContent = 'Save descriptions'; if (file.files[0]) chk.onclick(); };
+    only.onchange = function () { if (file.files[0]) chk.onclick(); };
+    save.onclick = function () {
+      save.disabled = true;
+      send('save').then(function (j) { d.close(); toast(j.message); cat = null; loadCatalogue(); })
+        .catch(function (e) { save.disabled = false; if (e) msg.appendChild(el('div', { class: 'st-err', text: e.message })); });
+    };
+    var d = dialog('Upload descriptions', 'Use the description template (or any sheet with an Item code and a Description column). You see every change before it is saved.',
+      el('div', {}, [field('Excel file (.xlsx / .csv)', file, true, true),
+        el('label', { class: 'hint', style: 'display:flex;gap:.4rem;align-items:center;margin:.5rem 0' }, [only, 'Only fill items that have no description (keep the ones already written)']),
+        el('p', { class: 'hint', style: 'margin:0' }, ['Matched by item code — "APKT 1604" = "APKT-1604". Blank descriptions are skipped, nothing is deleted. ',
+          el('a', { href: '#', style: 'text-decoration:underline', text: 'Download the template', onclick: function (e) { e.preventDefault(); download('/products/stock/descriptions/template', 'stock-descriptions.xlsx').catch(function (er) { toast(er.message, 'err'); }); } })]),
+        msg]),
+      [el('button', { class: 'st-btn', text: 'Close', onclick: function () { d.close(); } }), chk, save], true);
+  }
   /* brand-wise, item-code-wise descriptions */
   function loadCatalogue() {
     var q = '?search=' + encodeURIComponent(catQ) + (catBrand ? '&brand=' + encodeURIComponent(catBrand) : '') + (catMissing ? '&missing=1' : '');
@@ -837,7 +891,11 @@
     var brand = el('select', { id: 'st-desc-brand' }, [el('option', { value: '', text: 'All brands' })].concat(((meta && meta.brands) || []).map(function (b) { return el('option', { value: b, text: b }); })).concat([el('option', { value: '__none', text: 'No brand' })]));
     brand.value = catBrand; brand.onchange = function () { catBrand = brand.value; loadCatalogue(); };
     var miss = el('input', { type: 'checkbox', id: 'st-desc-missing' }); miss.checked = catMissing; miss.onchange = function () { catMissing = miss.checked; loadCatalogue(); };
-    return el('div', {}, [el('div', { class: 'st-filters' }, [search, brand, el('label', { class: 'hint', style: 'margin:0;display:flex;gap:.35rem;align-items:center' }, [miss, 'Only items without a description'])]), descBody()]);
+    var tplBtn = el('button', { class: 'st-btn sm', id: 'st-desc-template', title: 'The items shown (brand / missing filter) with their descriptions, to fill in Excel', text: '⬇ Description template', onclick: function () {
+      download('/products/stock/descriptions/template?' + (catBrand ? 'brand=' + encodeURIComponent(catBrand) + '&' : '') + (catMissing ? 'missing=1' : ''), 'stock-descriptions.xlsx').catch(function (e) { toast(e.message, 'err'); }); } });
+    var upBtn = canEdit ? el('button', { class: 'st-btn pri sm', id: 'st-desc-upload', text: '⬆ Upload descriptions', onclick: descUploadDialog }) : null;
+    return el('div', {}, [el('div', { class: 'st-filters' }, [search, brand, el('label', { class: 'hint', style: 'margin:0;display:flex;gap:.35rem;align-items:center' }, [miss, 'Only items without a description']),
+      el('span', { style: 'margin-left:auto;display:flex;gap:.4rem' }, [tplBtn, upBtn])]), descBody()]);
   }
   function descBody() {
     if (!cat) return el('div', { class: 'st-card', id: 'st-desc-body' }, [el('div', { class: 'st-empty', text: 'Loading…' })]);

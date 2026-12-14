@@ -539,6 +539,93 @@ class StockController
         sendSuccess(['groups'=>$groups]);
     }
 
+    // GET /api/products/stock/descriptions/template?brand=&missing=1 — v11.74: the items (code, brand, name, description) to fill in Excel
+    public function descTemplate(): void
+    {
+        authenticate();
+        $w=['isActive=1']; $p=[];
+        if(($b=qp('brand',''))!==''){ if($b==='__none') $w[]="(brand IS NULL OR brand='')"; else { $w[]='brand=?'; $p[]=$b; } }
+        if(qp('missing')==='1') $w[]="(description IS NULL OR description='')";
+        $s=db()->prepare('SELECT itemCode,brand,itemName,itemGroup,description FROM `Stock` WHERE '.implode(' AND ',$w)." ORDER BY COALESCE(NULLIF(TRIM(brand),''),'~'), itemCode");
+        $s->execute($p);
+        $wb=new StyledXlsxWriter();
+        $sh=$wb->addSheet('Descriptions');
+        $wb->setWidths($sh,[22,16,38,16,60]);
+        $wb->addRow($sh,['Item code','Brand','Item name','Item group','Description'],'header',22);
+        foreach($s->fetchAll() as $r) $wb->addRow($sh,[$r['itemCode'],(string)$r['brand'],$r['itemName'],(string)$r['itemGroup'],(string)$r['description']]);
+        $wb->freeze($sh,1);
+        $h=$wb->addSheet('How to fill');
+        $wb->setWidths($h,[110]);
+        foreach(['Write or correct the Description column, then upload this file on Stock > Code & description > Upload descriptions.',
+                 'Rows are matched by Item code ("APKT 1604" = "APKT-1604"). A row with no code is matched by Brand + Item name.',
+                 'Only the description is changed — code, brand and name in this file are for reference.',
+                 'A blank Description is skipped (it never deletes a description). You see every change before it is saved.',
+                 'Any sheet with an "Item code" (or Code / Part no.) column and a "Description" column works — e.g. a supplier price list.'] as $t) $wb->addRow($h,[$t]);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="stock-descriptions-'.date('Y-m-d').'.xlsx"');
+        echo $wb->output(); exit;
+    }
+
+    // POST /api/products/stock/descriptions/import  multipart file, mode=check|save, onlyEmpty=1
+    public function descImport(): void
+    {
+        $auth=authenticate(); require_admin($auth);
+        if(empty($_FILES['file'])||$_FILES['file']['error']!==UPLOAD_ERR_OK) sendError('Choose the Excel file (.xlsx or .csv).',400);
+        $tmp=$_FILES['file']['tmp_name']; $name=(string)($_FILES['file']['name']??'');
+        if(preg_match('/\.csv$/i',$name)){ $rows=[]; if(($fh=fopen($tmp,'r'))!==false){ while(($r=fgetcsv($fh))!==false) $rows[]=$r; fclose($fh);} $sheets=[['name'=>'CSV','rows'=>$rows]]; }
+        else { try{ $sheets=XlsxReader::readAllSheets($tmp); }catch(\Exception $e){ sendError('Could not read the file: '.$e->getMessage(),400); } }
+        $save=($_POST['mode']??'check')==='save'; $onlyEmpty=!empty($_POST['onlyEmpty'])&&$_POST['onlyEmpty']!=='0';
+        // stock items by code key and by brand|name
+        $byCode=[]; $byName=[];
+        foreach(db()->query('SELECT id,itemCode,itemName,brand,description FROM `Stock`')->fetchAll() as $r){
+            $byCode[stock_code_key($r['itemCode'])]=$r;
+            $nk=stock_name_key($r['itemName']); if($nk!=='') $byName[stock_name_key($r['brand']).'|'.$nk]=$r;
+        }
+        $norm=fn($h)=>preg_replace('/[^a-z]/','',mb_strtolower((string)$h));
+        $out=[]; $cnt=['update'=>0,'same'=>0,'notFound'=>0,'blank'=>0,'repeat'=>0,'kept'=>0]; $done=[]; $seen=[]; $usedSheets=[];
+        foreach($sheets as $sh){
+            $hdr=null; $ci=$di=$bi=$ni=null;
+            foreach(array_slice($sh['rows'],0,15,true) as $i=>$row){
+                $c=$d=$b=$n=null;
+                foreach((array)$row as $k=>$v){ $h=$norm($v);
+                    if($c===null&&in_array($h,['itemcode','code','partno','partnumber','productcode','itemno','catalogueno','catno','ordercode','article','articleno','sku'],true)) $c=$k;
+                    elseif($d===null&&in_array($h,['description','desc','itemdescription','productdescription','details','specification','spec'],true)) $d=$k;
+                    elseif($b===null&&in_array($h,['brand','make','manufacturer'],true)) $b=$k;
+                    elseif($n===null&&in_array($h,['itemname','name','productname','item','product'],true)) $n=$k; }
+                if($d!==null&&($c!==null||$n!==null)){ $hdr=$i; $ci=$c; $di=$d; $bi=$b; $ni=$n; break; }
+            }
+            if($hdr===null) continue;
+            $usedSheets[]=$sh['name'];
+            foreach($sh['rows'] as $i=>$row){
+                if($i<=$hdr||!$row) continue;
+                $code=$ci!==null?trim((string)($row[$ci]??'')):''; $desc=trim((string)($row[$di]??''));
+                $brand=$bi!==null?trim((string)($row[$bi]??'')):''; $iname=$ni!==null?trim((string)($row[$ni]??'')):'';
+                if($code===''&&$iname==='') continue;
+                $line=['sheet'=>$sh['name'],'row'=>$i+1,'code'=>$code?:$iname,'new'=>mb_substr($desc,0,2000)];
+                $st=$code!==''?($byCode[stock_code_key($code)]??null):null;
+                if(!$st&&$iname!=='') $st=$byName[stock_name_key($brand).'|'.stock_name_key($iname)]??null;
+                if(!$st){ $line['status']='notFound'; $cnt['notFound']++; $out[]=$line; continue; }
+                $line+=['id'=>$st['id'],'itemCode'=>$st['itemCode'],'itemName'=>$st['itemName'],'brand'=>$st['brand'],'old'=>(string)$st['description']];
+                if($desc===''){ $line['status']='blank'; $cnt['blank']++; }
+                elseif(isset($seen[$st['id']])){ $line['status']='repeat'; $cnt['repeat']++; }   // the first row for an item wins
+                elseif(($seen[$st['id']]=1)&&trim((string)$st['description'])===$desc){ $line['status']='same'; $cnt['same']++; }
+                elseif($onlyEmpty&&trim((string)$st['description'])!==''){ $line['status']='kept'; $cnt['kept']++; }
+                else { $line['status']='update'; $cnt['update']++; $done[$st['id']]=$line['new']; }
+                $out[]=$line;
+            }
+        }
+        if(!$usedSheets) sendError('No sheet with an "Item code" (or Item name) column and a "Description" column was found. Use the description template.',400);
+        if($save&&$done){
+            $u=db()->prepare('UPDATE `Stock` SET description=?, lastUpdated=?, updatedAt=? WHERE id=?');
+            foreach($done as $id=>$d) $u->execute([$d,now_sql(),now_sql(),$id]);
+            log_activity($auth['id'],'STOCK_DESCRIPTIONS_UPLOADED','Stock',null,['file'=>mb_substr($name,0,120),'updated'=>count($done)]);
+        }
+        $order=['update'=>0,'notFound'=>1,'kept'=>2,'repeat'=>3,'blank'=>4,'same'=>5];
+        usort($out,fn($a,$b)=>[$order[$a['status']],$a['sheet'],$a['row']]<=>[$order[$b['status']],$b['sheet'],$b['row']]);
+        sendSuccess(['saved'=>$save,'counts'=>$cnt,'rows'=>array_slice($out,0,1000),'sheets'=>$usedSheets],
+            $save?(count($done).' description'.(count($done)===1?'':'s').' saved'):'Checked — nothing saved yet');
+    }
+
     // GET /api/products/stock/catalogue?brand=&search= — brand-wise, item-code-wise descriptions
     public function catalogue(): void
     {
