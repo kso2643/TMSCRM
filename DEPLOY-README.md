@@ -1,3 +1,30 @@
+# Update — 17 Dec: Select and delete products; assign work from Chat
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once.
+- One new file: `crm/products-bulk.js`.
+- One new column (ChatMessage.taskId) is added by itself.
+
+## 1. Products — select several and delete (Super Admin)
+- **Tick boxes:** every product on the Products page has a tick box next to its item code. The box in the **Item code** header ticks every product on the page.
+- **Bar:** ticked rows turn red. A bar shows **"N products selected"** with their codes, **🗑 Delete selected (N)** and **Clear**.
+- **Delete:** lists the products and asks you to type the number to confirm.
+  - Old **quotations and orders keep the item name and code** (only their link to the product is cleared).
+  - **Stock items are not deleted** (do that on the Stock page).
+- Only the Super Admin sees the tick boxes, as with deleting orders and stock. Each delete is in the activity log.
+
+## 2. Chat — "＋ New…" dropdown and assigning work to the internal team
+- **The dropdown** (Managers, Admins and the Super Admin) is at the top of the Chat list:
+  - **💬 New message** — the "Send to" list.
+  - **📋 Assign work to the team** — choose the person, write the work, details, due date and priority.
+  - **📂 Work I assigned** — everything you gave out, with who, status, due date (overdue in red) and when. Tabs: Not done yet / Done / All. Click a row to open the chat with that person.
+- **📋 Assign work** button at the top of every conversation, for that person.
+- **What assigning does:**
+  - The work goes into the person's **Tasks** queue, the same as the Tasks page, and they get the usual "New task assigned" alert.
+  - A **work card** appears in the chat on both sides with its **live status** (To do → In progress → ✓ Done), priority, due date (⚠ when overdue) and an "Open Tasks" link.
+- A due date in the past is refused. Sales users can still reply in chat but cannot assign work.
+
+---
+
 # Update — 14 Dec (tenth): Select several items on the Stock page
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. (This update also contains the other 14 Dec updates below.)

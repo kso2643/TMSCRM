@@ -28,7 +28,9 @@ class ChatController
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
             // attachments (v11.45): any file — photo, audio / voice note, video, PDF, Excel…
             'columns' => ['fileName' => 'VARCHAR(255) NULL', 'storedName' => 'VARCHAR(80) NULL', 'fileMime' => 'VARCHAR(120) NULL',
-                          'fileSize' => 'INT NULL', 'fileKind' => 'VARCHAR(10) NULL']]], 'Chat messages');
+                          'fileSize' => 'INT NULL', 'fileKind' => 'VARCHAR(10) NULL',
+                          // v11.80: work assigned from the chat — the task it made
+                          'taskId' => 'VARCHAR(30) NULL']]], 'Chat messages');
     }
 
     /** Shown inline only for these; everything else is sent as a plain download. */
@@ -148,12 +150,18 @@ class ChatController
         $other = $this->user($userId);
         if (!$other || !$this->allowed($auth, $other)) sendError('You can’t chat with this user.', 403);
         $after = to_dt(qp('after'));
-        $sql = 'SELECT id, fromId, toId, body, createdAt, readAt, fileName, fileMime, fileSize, fileKind FROM `ChatMessage`
-                WHERE ((fromId=? AND toId=?) OR (fromId=? AND toId=?))' . ($after ? ' AND createdAt>?' : '') . ' ORDER BY createdAt ASC, id ASC';
+        $sql = 'SELECT m.id, m.fromId, m.toId, m.body, m.createdAt, m.readAt, m.fileName, m.fileMime, m.fileSize, m.fileKind, m.taskId,
+                       t.title AS taskTitle, t.status AS taskStatus, t.priority AS taskPriority, t.dueDate AS taskDue, t.completedAt AS taskDoneAt
+                FROM `ChatMessage` m LEFT JOIN `AdminTask` t ON t.id=m.taskId
+                WHERE ((m.fromId=? AND m.toId=?) OR (m.fromId=? AND m.toId=?))' . ($after ? ' AND m.createdAt>?' : '') . ' ORDER BY m.createdAt ASC, m.id ASC';
         $p = [$auth['id'], $userId, $userId, $auth['id']];
         if ($after) $p[] = $after;
         if (!$after) $sql .= ''; // whole history
-        $s = db()->prepare($sql); $s->execute($p);
+        try { $s = db()->prepare($sql); $s->execute($p); }
+        catch (Throwable $e) {   // no task table yet: plain messages
+            $sql = preg_replace(['/,\s*t\.title AS taskTitle.*?AS taskDoneAt/s', '/LEFT JOIN `AdminTask` t ON t\.id=m\.taskId/'], ['', ''], $sql);
+            $s = db()->prepare($sql); $s->execute($p);
+        }
         $msgs = $s->fetchAll();
         if (count($msgs) > 500) $msgs = array_slice($msgs, -500);
         db()->prepare('UPDATE `ChatMessage` SET readAt=? WHERE fromId=? AND toId=? AND readAt IS NULL')->execute([now_sql(), $userId, $auth['id']]);
@@ -174,6 +182,37 @@ class ChatController
         db()->prepare('INSERT INTO `ChatMessage` (id,fromId,toId,body,createdAt) VALUES (?,?,?,?,?)')
             ->execute([$id, $auth['id'], $to['id'], mb_substr($body, 0, 4000), now_sql()]);
         sendSuccess(['message' => ['id' => $id, 'fromId' => $auth['id'], 'toId' => $to['id'], 'body' => mb_substr($body, 0, 4000), 'createdAt' => now_sql(), 'readAt' => null, 'mine' => true]], 'Sent', 201);
+    }
+
+    // POST /api/chat/assign { toId, title, description?, dueDate?, priority? } — v11.80: assign work to someone in
+    // the internal team from the chat. It goes into their Tasks queue (same as the Tasks page) and a card is
+    // posted in the conversation, showing the task's live status.
+    public function assign(): void
+    {
+        $auth = authenticate();
+        if (!self::canStart($auth)) sendError('Only Managers, Admins and the Super Admin can assign work.', 403);
+        $b = request_body();
+        $to = $this->user((string) ($b['toId'] ?? ''));
+        if (!$to) sendError('Choose who the work is for.', 400);
+        if ($to['id'] === $auth['id']) sendError('Choose someone else — add your own work on the Tasks page.', 400);
+        $title = trim((string) ($b['title'] ?? ''));
+        if ($title === '') sendError('Write what the work is.', 400);
+        $prio = strtoupper(trim((string) ($b['priority'] ?? 'NORMAL')));
+        if (!in_array($prio, ['LOW', 'NORMAL', 'HIGH', 'URGENT'], true)) $prio = 'NORMAL';
+        $due = to_date_only($b['dueDate'] ?? null);
+        if ($due && $due < date('Y-m-d')) sendError('The due date is in the past.', 400);
+        $desc = trim((string) ($b['description'] ?? ''));
+        new TaskController();   // makes sure the task table is there
+        $pos = (int) db()->query("SELECT COALESCE(MAX(queuePosition),0)+1 FROM `AdminTask` WHERE assignedToId=" . db()->quote($to['id']) . " AND status<>'COMPLETED'")->fetchColumn();
+        $tid = gen_id(); $now = now_sql();
+        db()->prepare("INSERT INTO `AdminTask` (id,title,description,assignedToId,assignedById,customerId,priority,status,queuePosition,dueDate,createdAt,updatedAt) VALUES (?,?,?,?,?,NULL,?,'QUEUED',?,?,?,?)")
+            ->execute([$tid, mb_substr($title, 0, 255), $desc !== '' ? mb_substr($desc, 0, 4000) : null, $to['id'], $auth['id'], $prio, $pos, $due, $now, $now]);
+        $body = '📋 Work assigned: ' . $title . ($due ? "\nDue " . date('j M Y', strtotime($due)) : '') . ($prio !== 'NORMAL' ? ' · ' . ucfirst(strtolower($prio)) . ' priority' : '') . ($desc !== '' ? "\n" . $desc : '');
+        $mid = gen_id();
+        db()->prepare('INSERT INTO `ChatMessage` (id,fromId,toId,body,createdAt,taskId) VALUES (?,?,?,?,?,?)')->execute([$mid, $auth['id'], $to['id'], mb_substr($body, 0, 4000), $now, $tid]);
+        log_activity($auth['id'], 'TASK_ASSIGNED', 'AdminTask', $tid, ['title' => $title, 'assignedToId' => $to['id'], 'from' => 'chat']);
+        sendSuccess(['taskId' => $tid, 'message' => ['id' => $mid, 'fromId' => $auth['id'], 'toId' => $to['id'], 'body' => $body, 'createdAt' => $now, 'readAt' => null, 'mine' => true,
+            'taskId' => $tid, 'taskTitle' => $title, 'taskStatus' => 'QUEUED', 'taskPriority' => $prio, 'taskDue' => $due, 'taskDoneAt' => null]], 'Work assigned to ' . $to['name'], 201);
     }
 
     // GET /api/chat/unread

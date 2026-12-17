@@ -219,6 +219,29 @@ class ProductController
     }
 
     // GET /api/products/export
+    // POST /api/products/bulk-delete  { codes: [...] } — v11.80: several products at once (Super Admin).
+    // Quotation / order / stock lines keep their own code + name; their link to the product is cleared.
+    public function bulkDelete(): void
+    {
+        $auth = authenticate();
+        if ($auth['role'] !== 'SUPER_ADMIN') sendError('Only the Super Admin can delete products.', 403);
+        $codes = array_values(array_unique(array_filter(array_map(fn($c) => trim((string) $c), (array) (request_body()['codes'] ?? [])))));
+        if (!$codes) sendError('Tick the products to delete.', 400);
+        if (count($codes) > 500) sendError('At most 500 products at a time.', 400);
+        $in = implode(',', array_fill(0, count($codes), '?'));
+        $s = db()->prepare("SELECT id, itemCode, productName FROM `Product` WHERE itemCode IN ($in)"); $s->execute($codes);
+        $rows = $s->fetchAll();
+        if (!$rows) sendError('None of the ticked products were found.', 404);
+        $ids = array_column($rows, 'id'); $in = implode(',', array_fill(0, count($ids), '?'));
+        foreach (['PriceRequest', 'StockPending', 'Stock', 'QuotationItem', 'CustomerOrderItem'] as $t) {
+            try { db()->prepare("UPDATE `$t` SET productId=NULL WHERE productId IN ($in)")->execute($ids); } catch (Throwable $e) {}   // table / column may not exist yet
+        }
+        db()->prepare("DELETE FROM `Product` WHERE id IN ($in)")->execute($ids);
+        log_activity($auth['id'], 'PRODUCTS_BULK_DELETED', 'Product', null, ['codes' => array_column($rows, 'itemCode')]);
+        $missing = array_values(array_diff($codes, array_column($rows, 'itemCode')));
+        sendSuccess(['deleted' => array_column($rows, 'itemCode'), 'notFound' => $missing], count($rows) . ' product' . (count($rows) === 1 ? '' : 's') . ' deleted');
+    }
+
     public function export(): void
     {
         $auth = authenticate(); require_admin($auth);

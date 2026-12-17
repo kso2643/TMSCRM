@@ -68,6 +68,21 @@
       '.ch-up{opacity:.7;font-style:italic}',
       '@media(max-width:820px){.ch-img{max-width:200px}.ch-icon{min-width:40px}}',
       '.ch-empty{margin:auto;color:#64748b;text-align:center;padding:2rem;font-size:.9rem}',
+      /* v11.80: assign work from the chat */
+      '.ch-new{flex-direction:column}.ch-act{flex:none !important;font-weight:600;color:#1e3a8a !important;background:#eff6ff !important;border-color:#bfdbfe !important}',
+      '.ch-task{border:1px solid #c7d2fe !important;background:#eef2ff !important;color:#1e1b4b !important;min-width:230px}.ch-m.mine.ch-task{background:#e0e7ff !important;color:#1e1b4b !important}',
+      '.ch-task .tt{font-size:.7rem;font-weight:800;letter-spacing:.04em;color:#4338ca;text-transform:uppercase}.ch-task b{display:block;font-size:.95rem;margin:.15rem 0}',
+      '.ch-task .st{display:inline-block;font-size:.7rem;font-weight:700;border-radius:999px;padding:.05rem .5rem;margin-right:.35rem}.ch-task .st.QUEUED{background:#fef3c7;color:#92400e}',
+      '.ch-task .st.IN_PROGRESS{background:#dbeafe;color:#1e40af}.ch-task .st.PAUSED{background:#e2e8f0;color:#475569}.ch-task .st.COMPLETED{background:#dcfce7;color:#166534}.ch-task .st.GONE{background:#f1f5f9;color:#64748b}',
+      '.ch-task .meta{font-size:.75rem;color:#4b5563}.ch-task .meta.late{color:#b91c1c;font-weight:700}.ch-task .desc{margin-top:.3rem;font-size:.84rem;white-space:pre-wrap}.ch-task a{font-size:.78rem;font-weight:600;color:#4338ca}',
+      '.ch-assign-btn{margin-left:auto;border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:.55rem;padding:.35rem .7rem;font-size:.8rem;font-weight:700;cursor:pointer}',
+      '.ch-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2147483300;display:flex;align-items:flex-start;justify-content:center;padding:8vh 1rem;overflow:auto}',
+      '.ch-dlg{background:#fff;color:#0f172a;border-radius:1rem;width:min(520px,100%);padding:1.2rem;box-shadow:0 24px 60px rgba(15,23,42,.35)}.ch-dlg.wide{width:min(900px,100%)}.dark .ch-dlg{background:#1e293b;color:#e2e8f0}',
+      '.ch-dlg h3{margin:0 0 .8rem;font-size:1.05rem}.ch-dlg label{display:block;font-size:.78rem;color:#64748b;margin-bottom:.6rem}.ch-dlg input,.ch-dlg select,.ch-dlg textarea{display:block;width:100%;margin-top:.25rem;border:1px solid #cbd5e1;border-radius:.5rem;padding:.5rem .6rem;font:inherit;font-size:.88rem;background:#fff;color:inherit}',
+      '.dark .ch-dlg input,.dark .ch-dlg select,.dark .ch-dlg textarea{background:#0f172a;border-color:#334155}.ch-dlg .row2{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}',
+      '.ch-dlg .foot{display:flex;gap:.5rem;justify-content:flex-end;margin-top:.6rem}.ch-dlg .foot button{border:1px solid #cbd5e1;background:#fff;border-radius:.55rem;padding:.5rem 1rem;font-weight:600;cursor:pointer}.ch-dlg .foot .pri{background:#1e3a8a;border-color:#1e3a8a;color:#fff}',
+      '.ch-dlg .err{color:#b91c1c;font-size:.82rem;min-height:1rem}.ch-wt{width:100%;border-collapse:collapse;font-size:.84rem}.ch-wt th,.ch-wt td{padding:.45rem .5rem;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}',
+      '.ch-wt th{font-size:.7rem;text-transform:uppercase;color:#64748b}.ch-wt td.late{color:#b91c1c;font-weight:700}.ch-wt tr.click{cursor:pointer}.ch-wt tr.click:hover td{background:#f8fafc}',
       '.ch-back{display:none;border:0;background:none;font-size:1.1rem;cursor:pointer;color:inherit}@media(max-width:820px){.ch-back{display:inline}}'
     ].join('\n');
     document.head.appendChild(st);
@@ -129,7 +144,23 @@
        el('span', { class: 'ch-fn', text: m.fileName || 'file' }), el('span', { class: 'ch-fs', text: fmtSize(m.fileSize) + ' ⬇' })]));
     return box;
   }
+  var ST_LABEL = { QUEUED: 'To do', IN_PROGRESS: 'In progress', PAUSED: 'Paused', COMPLETED: '✓ Done' };
+  function dmy(d) { var x = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); }
   function bubble(m) {
+    if (m.taskId) {
+      var st = m.taskStatus || 'GONE', late = m.taskDue && st !== 'COMPLETED' && String(m.taskDue).slice(0, 10) < new Date().toISOString().slice(0, 10);
+      var lines = String(m.body || '').split('\n'), desc = lines.slice(1).filter(function (l) { return !/^Due /.test(l); }).join('\n');
+      return el('div', { class: 'ch-m ch-task' + (m.mine ? ' mine' : ''), 'data-msg': m.id, 'data-task': m.taskId }, [
+        el('div', { class: 'tt', text: '📋 Work assigned' }),
+        el('b', { text: m.taskTitle || lines[0].replace(/^📋 Work assigned: /, '') }),
+        el('div', {}, [el('span', { class: 'st ' + st, 'data-task-status': st, text: m.taskStatus ? ST_LABEL[st] || st : 'removed from Tasks' }),
+          m.taskPriority && m.taskPriority !== 'NORMAL' ? el('span', { class: 'meta', text: m.taskPriority.charAt(0) + m.taskPriority.slice(1).toLowerCase() + ' priority' }) : null]),
+        m.taskDue ? el('div', { class: 'meta' + (late ? ' late' : ''), text: (late ? '⚠ Overdue — was due ' : 'Due ') + dmy(m.taskDue) }) : null,
+        st === 'COMPLETED' && m.taskDoneAt ? el('div', { class: 'meta', text: 'Finished ' + time(m.taskDoneAt) }) : null,
+        desc ? el('div', { class: 'desc', text: desc }) : null,
+        el('a', { href: '/tasks/', text: m.mine ? 'Open Tasks →' : 'Open my tasks →' }),
+        el('small', { text: time(m.createdAt) + (m.mine && m.readAt ? ' · seen' : '') })]);
+    }
     return el('div', { class: 'ch-m' + (m.mine ? ' mine' : '') + (m.fileKind ? ' has-file' : ''), 'data-msg': m.id }, [
       m.fileKind ? attachment(m) : null, m.body || null,
       el('small', { text: time(m.createdAt) + (m.mine && m.readAt ? ' · seen' : '') })]);
@@ -199,7 +230,8 @@
     btn.onclick = send;
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
     main.appendChild(el('div', { class: 'ch-head' }, [el('button', { class: 'ch-back', text: '←', 'aria-label': 'Back', onclick: function () { wrap.classList.remove('open'); } }),
-      el('span', { class: 'ch-av', text: (u.name || '?').charAt(0).toUpperCase() }), el('span', {}, [u.name, el('div', { style: 'font-weight:400;font-size:.75rem;color:#64748b', text: roleLabel(u.role) })])]));
+      el('span', { class: 'ch-av', text: (u.name || '?').charAt(0).toUpperCase() }), el('span', {}, [u.name, el('div', { style: 'font-weight:400;font-size:.75rem;color:#64748b', text: roleLabel(u.role) })]),
+      canStart ? el('button', { type: 'button', class: 'ch-assign-btn', id: 'ch-assign-here', title: 'Give ' + u.name + ' a piece of work — it goes into their Tasks', text: '📋 Assign work', onclick: function () { assignDialog(u); } }) : null]));
     main.appendChild(msgs);
     var fileIn = el('input', { type: 'file', multiple: 'multiple', id: 'ch-file-in', style: 'display:none' });
     var bar = el('div', { class: 'ch-send' });
@@ -242,6 +274,83 @@
     loadUsers().catch(function () {});
   }
 
+
+  /* v11.80: assign work to someone in the internal team — it goes into their Tasks queue and shows here as a card */
+  function modal(wide) {
+    document.querySelectorAll('.ch-modal').forEach(function (x) { x.remove(); });
+    var dlg = el('div', { class: 'ch-dlg' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true' });
+    var m = el('div', { class: 'ch-modal' }, [dlg]);
+    m.addEventListener('mousedown', function (e) { if (e.target === m) m.remove(); });
+    document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { m.remove(); document.removeEventListener('keydown', esc); } });
+    document.body.appendChild(m);
+    return { m: m, dlg: dlg, close: function () { m.remove(); } };
+  }
+  function assignDialog(pre) {
+    var M = modal();
+    var team = users.slice().sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+    var who = el('select', { id: 'ch-as-to' }, [el('option', { value: '', text: 'Choose a team member…' })].concat(team.map(function (x) { return el('option', { value: x.id, text: x.name + ' — ' + roleLabel(x.role) + (x.department ? ' · ' + x.department : '') }); })));
+    if (pre) who.value = pre.id;
+    var title = el('input', { id: 'ch-as-title', placeholder: 'e.g. Send the revised quotation to Aero Components' });
+    var desc = el('textarea', { id: 'ch-as-desc', rows: '3', placeholder: 'Details (optional)' });
+    var due = el('input', { type: 'date', id: 'ch-as-due', min: new Date().toISOString().slice(0, 10) });
+    var prio = el('select', { id: 'ch-as-prio' }, [['NORMAL', 'Normal'], ['HIGH', 'High'], ['URGENT', 'Urgent'], ['LOW', 'Low']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var err = el('div', { class: 'err', id: 'ch-as-err' });
+    var go = el('button', { type: 'button', class: 'pri', id: 'ch-as-save', text: 'Assign work' });
+    [who, title].forEach(function (x) { x.addEventListener(x === who ? 'change' : 'input', function () { err.textContent = ''; }); });
+    go.onclick = function () {
+      err.textContent = '';
+      if (!who.value) { err.textContent = 'Choose who the work is for.'; return; }
+      if (!title.value.trim()) { err.textContent = 'Write what the work is.'; title.focus(); return; }
+      go.disabled = true;
+      api('POST', '/chat/assign', { toId: who.value, title: title.value.trim(), description: desc.value.trim(), dueDate: due.value || null, priority: prio.value }).then(function (j) {
+        M.close();
+        var u = users.filter(function (x) { return x.id === who.value; })[0];
+        if (u) openThread(u);
+        toast('✓ ' + j.message);
+      }).catch(function (e) { err.textContent = e.message; go.disabled = false; });
+    };
+    [el('h3', { text: '📋 Assign work' }),
+     el('label', {}, ['Assign to', who]), el('label', {}, ['Work', title]), el('label', {}, ['Details', desc]),
+     el('div', { class: 'row2' }, [el('label', {}, ['Due date', due]), el('label', {}, ['Priority', prio])]),
+     el('p', { style: 'font-size:.76rem;color:#64748b;margin:.2rem 0 0', text: 'It goes into their Tasks queue (they get an alert), and appears in your chat with them with its status — To do, In progress, Done.' }),
+     err, el('div', { class: 'foot' }, [el('button', { type: 'button', text: 'Cancel', onclick: M.close }), go])].forEach(function (x) { M.dlg.appendChild(x); });
+    setTimeout(function () { (pre ? title : who).focus(); }, 30);
+  }
+  function givenDialog() {
+    var M = modal(true), show = 'OPEN';
+    var body = el('div', { id: 'ch-given' }, [el('div', { class: 'ch-empty', text: 'Loading…' })]);
+    var tabs = el('div', { style: 'display:flex;gap:.4rem;margin-bottom:.6rem' });
+    function load() {
+      clear(tabs); [['OPEN', 'Not done yet'], ['COMPLETED', 'Done'], ['ALL', 'All']].forEach(function (t) {
+        tabs.appendChild(el('button', { type: 'button', 'data-given-tab': t[0], style: 'border:1px solid ' + (show === t[0] ? '#1e3a8a;background:#1e3a8a;color:#fff' : '#cbd5e1;background:#fff') + ';border-radius:999px;padding:.25rem .8rem;font-weight:600;font-size:.8rem;cursor:pointer', text: t[1], onclick: function () { show = t[0]; load(); } }));
+      });
+      api('GET', '/tasks?assignedByMe=1&status=' + show + '&limit=300').then(function (j) {
+        var list = j.data.tasks || [], today = new Date().toISOString().slice(0, 10);
+        clear(body);
+        if (!list.length) { body.appendChild(el('div', { class: 'ch-empty', text: show === 'OPEN' ? 'Everything you assigned is done. ✓' : 'Nothing here yet.' })); return; }
+        body.appendChild(el('div', { style: 'max-height:60vh;overflow:auto' }, [el('table', { class: 'ch-wt', id: 'ch-given-table' }, [
+          el('thead', {}, [el('tr', {}, ['Who', 'Work', 'Status', 'Due', 'Given'].map(function (h) { return el('th', { text: h }); }))]),
+          el('tbody', {}, list.map(function (t) {
+            var due = t.dueDate ? String(t.dueDate).slice(0, 10) : '', late = due && t.status !== 'COMPLETED' && due < today;
+            var tr = el('tr', { class: 'click', 'data-given': t.id, title: 'Open the chat with ' + ((t.assignedTo && t.assignedTo.name) || '') }, [
+              el('td', { text: (t.assignedTo && t.assignedTo.name) || '—' }),
+              el('td', {}, [el('b', { text: t.title }), t.description ? el('div', { style: 'color:#64748b;font-size:.78rem', text: String(t.description).slice(0, 140) }) : null]),
+              el('td', { text: ST_LABEL[t.status] || t.status }),
+              el('td', { class: late ? 'late' : '', text: due ? (late ? '⚠ ' : '') + dmy(due) : '—' }),
+              el('td', { text: time(t.createdAt) })]);
+            tr.onclick = function () { var aid = t.assignedTo && t.assignedTo.id; var u = users.filter(function (x) { return x.id === aid; })[0]; if (u) { M.close(); openThread(u); } };
+            return tr;
+          }))])]));
+      }).catch(function (e) { clear(body).appendChild(el('div', { class: 'ch-empty', text: e.message })); });
+    }
+    [el('h3', { text: '📂 Work I assigned' }), tabs, body, el('div', { class: 'foot' }, [el('button', { type: 'button', text: 'Close', onclick: M.close }), el('button', { type: 'button', class: 'pri', text: '📋 Assign more work', onclick: function () { M.close(); assignDialog(active); } })])].forEach(function (x) { M.dlg.appendChild(x); });
+    load();
+  }
+  function toast(msg) {
+    var t = el('div', { id: 'ch-toast', style: 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f766e;color:#fff;padding:.6rem 1rem;border-radius:.6rem;z-index:2147483400;font-size:.85rem', text: msg });
+    document.body.appendChild(t); setTimeout(function () { t.remove(); }, 4000);
+  }
+
   function mountPage(content) {
     css(); ROOT = content;
     listBox = el('div', { class: 'ch-users', id: 'ch-users' });
@@ -252,6 +361,13 @@
     ROOT.appendChild(wrap);
     loadUsers().then(function () {
       if (canStart) {
+        // v11.80: the "＋ New…" dropdown — a message, work for the team, or the work you gave out
+        var act = el('select', { id: 'ch-new-action', class: 'ch-act', 'aria-label': 'New' }, [['', '＋ New…'], ['msg', '💬 New message'], ['assign', '📋 Assign work to the team'], ['given', '📂 Work I assigned']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+        act.onchange = function () { var v = act.value; act.value = '';
+          if (v === 'msg') { var t2 = document.getElementById('ch-to'); if (t2) { t2.focus(); try { t2.showPicker(); } catch (e) {} } }
+          else if (v === 'assign') assignDialog(active);
+          else if (v === 'given') givenDialog(); };
+        picker.appendChild(act);
         var sel = el('select', { id: 'ch-to', 'aria-label': 'Send to' }, [el('option', { value: '', text: 'Send to… (choose a user)' })].concat(users.map(function (u) {
           return el('option', { value: u.id, text: u.name + ' — ' + roleLabel(u.role) }); })));
         sel.onchange = function () { var u = users.filter(function (x) { return x.id === sel.value; })[0]; if (u) openThread(u); sel.value = ''; };

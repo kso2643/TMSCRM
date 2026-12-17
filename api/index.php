@@ -343,6 +343,7 @@ try {
             $method === 'GET'   && $c1 === 'export'                      => $exp->exportProducts(),
             $method === 'GET'   && $c1 === 'template'                    => $pc->template(),
             $method === 'POST'  && $c1 === 'import'                      => $pc->import(),
+            $method === 'POST'  && $c1 === 'bulk-delete'                 => $pc->bulkDelete(),
             $method === 'GET'   && $c1 === 'search'                      => $pc->search(),
             $method === 'GET'   && $c1 === 'code' && $c2 !== ''          => $pc->byCode($c2),
             $method === 'GET'   && $c1 === ''                            => $pc->index(),
@@ -932,6 +933,7 @@ try {
             $method === 'POST' && $c1 === 'send'                 => $ctrl->send(),
             $method === 'POST' && $c1 === 'send-file'            => $ctrl->sendFile(),
             $method === 'GET'  && $c1 === 'file' && $c2 !== ''   => $ctrl->file($c2),
+            $method === 'POST' && $c1 === 'assign'                   => $ctrl->assign(),
             default => sendError("Route /api/chat/$c1 not found", 404),
         };
     }
