@@ -1,3 +1,17 @@
+# Update — 18 Dec (fifth): Simple price request view for engineers
+
+**Upload:** `crm/` (and `api/` if you did not upload the 18 Dec fourth update), then press **Ctrl+Shift+R** once.
+
+- **Sales engineers** now see a short table for each price request: **Product · Brand · Price · Discount · Net price · Lead time · Status**.
+  - **Net price** is worked out for them: price − discount %, e.g. ₹1,600 − 5% = **₹1,520**.
+  - **Lead time** is the answer's lead time. If none was typed, it is the supplier's lead time, or the one they asked for.
+  - **Status** shows Approved / Rejected (with the reason) / waiting, and keeps the **Ask revised price** button.
+- Category, type, monthly volume, list / existing / asked price and priority are hidden from engineers. The supplier name and cost were never shown to them and still are not.
+- **Withdraw request** and **⏰ Remind admin** stay as before.
+- Admins, Managers and the CEO keep the full table, including the Price and Lead time columns.
+
+---
+
 # Update — 18 Dec (fourth): Price requests show the price and lead time
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once.

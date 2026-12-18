@@ -794,6 +794,38 @@
         if (it.status === 'REJECTED' && from !== 'asked') { v = ''; from = ''; }
         return el('td', { class: 'r', 'data-pr-lead': it.id }, v ? [el('div', { style: 'font-weight:600', text: '⏱ ' + v }), from ? el('div', { class: 'pr-meta', text: from }) : null] : ['—']);
       }
+      // v11.82: sales engineers see only what they need — brand, price, discount, net price (worked out) and lead time
+      var engView = !isAdminTier && !canRespond;
+      if (engView) {
+        var et = el('table', { class: 'pr-tbl', 'data-eng-view': b.id });
+        et.appendChild(el('thead', {}, [el('tr', {}, ['#', 'Product', 'Brand', 'Price', 'Discount', 'Net price', 'Lead time', 'Status'].map(function (h, i) {
+          return el('th', { class: i >= 3 && i <= 6 ? 'r' : null, text: h });
+        }))]));
+        var etb = el('tbody');
+        b.items.forEach(function (it, i) {
+          var ok = it.status === 'APPROVED' && it.approvedPrice != null;
+          var d = ok && it.approvedDiscount ? Number(it.approvedDiscount) : 0;
+          var net = ok ? Math.round(it.approvedPrice * (1 - d / 100) * 100) / 100 : null;
+          var st = el('td', {});
+          if (it.status === 'PENDING') st.appendChild(tms(it.createdAt) ? el('div', { class: 'pr-item-wait', style: '--wc:' + WAIT_LV[waitLevel(nowMs() - tms(it.createdAt))][1], text: '⏳ waiting ' + dur(nowMs() - tms(it.createdAt)) }) : badge('PENDING'));
+          else {
+            st.appendChild(badge(it.status));
+            if (it.responseNote) st.appendChild(el('div', { class: 'pr-meta', text: it.responseNote }));
+            if (b.requestedBy.id === me().id && !b.legacy) st.appendChild(reviseBox(it));
+          }
+          etb.appendChild(el('tr', { 'data-eng-row': it.id }, [
+            el('td', { class: 'pr-meta', text: String(i + 1) }),
+            el('td', {}, [el('div', { style: 'font-weight:600', text: it.productName }), it.itemCode ? el('div', { class: 'pr-meta', text: it.itemCode }) : null]),
+            el('td', { 'data-eng-brand': it.id, text: it.brand || '—' }),
+            el('td', { class: 'r', 'data-eng-price': it.id, text: ok ? money(it.approvedPrice) : '—' }),
+            el('td', { class: 'r', 'data-eng-disc': it.id, text: ok ? (d ? d + '%' : '0%') : '—' }),
+            el('td', { class: 'r', 'data-eng-net': it.id, style: ok ? 'font-weight:700;color:#15803d' : '', text: ok ? money(net) : '—' }),
+            el('td', { class: 'r', 'data-eng-lead': it.id, text: ok && it.approvedLeadTime ? '⏱ ' + it.approvedLeadTime : '—' }),
+            st]));
+        });
+        et.appendChild(etb);
+        inner.appendChild(el('div', { class: 'pr-scroll' }, [et]));
+      }
       var tbl = el('table', { class: 'pr-tbl' });
       tbl.appendChild(el('thead', {}, [el('tr', {}, ['#', 'Product', 'Category · Brand', 'Type', 'Qty', 'Monthly vol.', 'List', 'Existing', 'Asked', 'Price', 'Lead time', 'Priority', 'Answer'].map(function (h, i) {
         return el('th', { class: i >= 4 && i <= 9 ? 'r' : null, text: h });
@@ -936,7 +968,7 @@
         ]));
       });
       tbl.appendChild(tb);
-      inner.appendChild(el('div', { class: 'pr-scroll' }, [tbl]));
+      if (!engView) inner.appendChild(el('div', { class: 'pr-scroll' }, [tbl]));
       if (canRespond && !b.legacy) inner.appendChild(supplierPanel(b, drafts, fillBody));
       if (canRespond && !b.legacy) { var pob = poBox(b); if (pob) inner.appendChild(pob); }
       var acts = el('div', { class: 'pr-ractions' });
