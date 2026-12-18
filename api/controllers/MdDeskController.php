@@ -127,6 +127,117 @@ $tail"],
             'customer' => $cust ?: ($r['customerName'] ? ['id' => null, 'companyName' => $r['customerName']] : null), 'items' => $items, 'pending' => 0, 'rejected' => 0]);
     }
 
+    /**
+     * GET /api/md-desk/tracking?company=&user=&from=&to=&q=&source=desk&days=7 — v11.78 quote tracking.
+     * Every quotation (latest revision) from quote to order: its stage, follow-up status, days since it
+     * was given, days since the last follow-up, notes, the CEO Desk item it came from, and an order from
+     * the customer after the quote. Plus CEO Desk price / quotation items that have no quotation yet.
+     * Super Admin / Admin / Manager see everyone's; others their own.
+     */
+    public function tracking(): void
+    {
+        $auth = self::auth();
+        new QuoteFollowController();
+        $all = is_admin_tier($auth['role']);
+        $days = max(1, min(90, (int) (qp('days') ?: 7)));
+        $today = new DateTime(date('Y-m-d'));
+        $ago = function (?string $d) use ($today): ?int { if (!$d) return null; try { return (int) $today->diff(new DateTime(substr($d, 0, 10)))->format('%r%a') * -1; } catch (Throwable $e) { return null; } };
+        $where = ['q.supersededById IS NULL']; $p = [];
+        if (!$all) { $where[] = 'q.userId=?'; $p[] = $auth['id']; }
+        elseif (qp('user')) { $where[] = 'q.userId=?'; $p[] = qp('user'); }
+        if (in_array($co = strtoupper((string) qp('company', '')), ['TMS', 'APJ'], true)) { $where[] = 'q.company=?'; $p[] = $co; }
+        if (qp('from')) { $where[] = 'COALESCE(q.quotationDate, DATE(q.createdAt))>=?'; $p[] = to_date_only(qp('from')); }
+        if (qp('to'))   { $where[] = 'COALESCE(q.quotationDate, DATE(q.createdAt))<=?'; $p[] = to_date_only(qp('to')); }
+        if (($t = trim((string) qp('q', ''))) !== '') { $where[] = '(q.quotationNumber LIKE ? OR c.companyName LIKE ? OR q.toName LIKE ? OR q.priceRequestNo LIKE ?)'; array_push($p, "%$t%", "%$t%", "%$t%", "%$t%"); }
+        $s = db()->prepare('SELECT q.id, q.quotationNumber, q.company, q.customerId, q.userId, q.status, q.approvalStatus, q.totalAmount, q.priceRequestNo,
+                COALESCE(q.followStatus,\'PENDING\') AS followStatus, q.followNote, q.followUpdatedAt, COALESCE(q.quotationDate, DATE(q.createdAt)) AS qDate, q.createdAt,
+                COALESCE(c.companyName, q.toName) AS customer, u.name AS userName, u.role AS userRole,
+                (SELECT COUNT(*) FROM `QuotationNote` n WHERE n.quotationId=q.id) AS noteCount,
+                (SELECT MAX(n.createdAt) FROM `QuotationNote` n WHERE n.quotationId=q.id) AS lastNoteAt,
+                (SELECT n.text FROM `QuotationNote` n WHERE n.quotationId=q.id ORDER BY n.createdAt DESC LIMIT 1) AS lastNoteText
+            FROM `Quotation` q LEFT JOIN `Customer` c ON c.id=q.customerId LEFT JOIN `User` u ON u.id=q.userId
+            WHERE ' . implode(' AND ', $where) . ' ORDER BY qDate DESC, q.createdAt DESC LIMIT 1000');
+        $s->execute($p);
+        $quotes = $s->fetchAll();
+        // CEO Desk items behind the quotations (typed desk no. on the quotation, or the desk item points at it)
+        [$vw, $vp] = self::visible($auth);
+        $desk = db()->prepare("SELECT i.id, i.deskNo, i.type, i.title, i.status, i.firm, i.customerName, i.customerId, i.amount, i.items, i.quotationId, i.quotationNo, i.createdAt, i.fromId, f.name AS fromName
+            FROM `MdDeskItem` i LEFT JOIN `User` f ON f.id=i.fromId WHERE i.type IN ('PRICE','QUOTATION') AND $vw ORDER BY i.createdAt DESC LIMIT 1000");
+        $desk->execute($vp);
+        $deskRows = $desk->fetchAll();
+        $byNo = []; $byQ = []; $byQno = [];
+        foreach ($deskRows as $d) {
+            if ($d['deskNo']) $byNo[strtoupper($d['deskNo'])] = $d;
+            if ($d['quotationId']) $byQ[$d['quotationId']] = $d;
+            if ($d['quotationNo']) $byQno[strtoupper(trim($d['quotationNo']))] = $d;
+        }
+        // an order from the customer on / after the quote date (within 180 days)
+        $ord = db()->prepare('SELECT orderNo, orderDate, orderValue FROM `CustomerOrder` WHERE customerId=? AND orderDate>=? AND orderDate<=DATE_ADD(?, INTERVAL 180 DAY) ORDER BY orderDate LIMIT 1');
+        $used = []; $rows = [];
+        foreach ($quotes as $q) {
+            $d = $byQ[$q['id']] ?? ($q['priceRequestNo'] ? ($byNo[strtoupper(trim($q['priceRequestNo']))] ?? null) : null) ?? ($byQno[strtoupper(trim((string) $q['quotationNumber']))] ?? null);
+            if ($d) $used[$d['id']] = true;
+            $fs = $q['followStatus'];
+            $stage = $fs === 'PO_RECEIVED' ? 'WON' : ($fs === 'CLOSED' ? 'CLOSED' : 'OPEN');
+            $touch = max((string) $q['followUpdatedAt'], (string) $q['lastNoteAt']) ?: null;
+            $since = $ago($touch ?: $q['qDate']);
+            $order = null;
+            if ($q['customerId'] && $q['qDate']) { $ord->execute([$q['customerId'], $q['qDate'], $q['qDate']]); $order = $ord->fetch() ?: null; }
+            $rows[] = ['kind' => 'QUOTE', 'id' => $q['id'], 'quotationNumber' => $q['quotationNumber'], 'company' => $q['company'], 'customer' => $q['customer'],
+                'user' => ['id' => $q['userId'], 'name' => $q['userName'], 'role' => $q['userRole']], 'value' => round((float) $q['totalAmount'], 2),
+                'date' => substr((string) $q['qDate'], 0, 10), 'age' => $ago($q['qDate']), 'stage' => $stage, 'followStatus' => $fs, 'followNote' => $q['followNote'],
+                'approvalStatus' => $q['approvalStatus'], 'lastTouch' => $touch, 'sinceTouch' => $since, 'needsFollow' => $stage === 'OPEN' && $since !== null && $since >= $days,
+                'noteCount' => (int) $q['noteCount'], 'lastNote' => $q['lastNoteText'] !== null ? mb_substr((string) $q['lastNoteText'], 0, 160) : null,
+                'desk' => $d ? ['id' => $d['id'], 'deskNo' => $d['deskNo'], 'type' => $d['type'], 'from' => $d['fromName']] : null,
+                'order' => $order ? ['orderNo' => $order['orderNo'], 'orderDate' => $order['orderDate'], 'value' => $order['orderValue'] !== null ? (float) $order['orderValue'] : null] : null];
+        }
+        // CEO Desk price / quotation items with no quotation made yet
+        $src = strtolower((string) qp('source', ''));
+        if (!qp('user') || !$all) foreach ($deskRows as $d) {
+            if (isset($used[$d['id']])) continue;
+            if ($co !== '' && in_array($co, ['TMS', 'APJ'], true) && $d['firm'] !== $co) continue;
+            $dd = substr((string) $d['createdAt'], 0, 10);
+            if (qp('from') && $dd < to_date_only(qp('from'))) continue;
+            if (qp('to') && $dd > to_date_only(qp('to'))) continue;
+            if ($t !== '' && stripos($d['deskNo'] . ' ' . $d['customerName'] . ' ' . $d['title'] . ' ' . $d['quotationNo'], $t) === false) continue;
+            $lines = $d['items'] ? (json_decode($d['items'], true) ?: []) : [];
+            $priced = count(array_filter($lines, fn($l) => isset($l['price']) && $l['price'] !== '' && $l['price'] !== null));
+            $value = $d['amount'] !== null ? (float) $d['amount'] : array_sum(array_map(fn($l) => (float) ($l['price'] ?? 0) * (float) ($l['quantity'] ?? 1) * (1 - (float) ($l['discount'] ?? 0) / 100), $lines));
+            $stage = $d['type'] === 'PRICE' && $d['status'] !== 'DONE' && $priced < max(1, count($lines)) ? 'WAIT_PRICE' : 'NOT_QUOTED';
+            $rows[] = ['kind' => 'DESK', 'id' => $d['id'], 'quotationNumber' => $d['quotationNo'], 'company' => $d['firm'], 'customer' => $d['customerName'],
+                'user' => ['id' => $d['fromId'], 'name' => $d['fromName'], 'role' => null], 'value' => round($value, 2), 'date' => $dd, 'age' => $ago($dd),
+                'stage' => $stage, 'followStatus' => null, 'lines' => count($lines), 'priced' => $priced, 'lastTouch' => null, 'sinceTouch' => $ago($dd),
+                'needsFollow' => $ago($dd) >= $days, 'noteCount' => 0, 'lastNote' => $d['title'],
+                'desk' => ['id' => $d['id'], 'deskNo' => $d['deskNo'], 'type' => $d['type'], 'from' => $d['fromName'], 'status' => $d['status']], 'order' => null];
+        }
+        if ($src === 'desk') $rows = array_values(array_filter($rows, fn($r) => $r['desk'] !== null));
+        $tiles = [];
+        foreach (['WAIT_PRICE', 'NOT_QUOTED', 'OPEN', 'FOLLOW', 'WON', 'CLOSED'] as $k) $tiles[$k] = ['n' => 0, 'value' => 0.0];
+        $ageB = ['0-7' => 0, '8-15' => 0, '16-30' => 0, '31-60' => 0, '60+' => 0];
+        $people = [];
+        foreach ($rows as $r) {
+            $tiles[$r['stage']]['n']++; $tiles[$r['stage']]['value'] += $r['value'];
+            if ($r['needsFollow'] && $r['stage'] === 'OPEN') { $tiles['FOLLOW']['n']++; $tiles['FOLLOW']['value'] += $r['value']; }
+            if ($r['stage'] === 'OPEN') { $a = (int) $r['age']; $ageB[$a <= 7 ? '0-7' : ($a <= 15 ? '8-15' : ($a <= 30 ? '16-30' : ($a <= 60 ? '31-60' : '60+')))]++; }
+            if ($r['kind'] === 'QUOTE') {
+                $k = $r['user']['id'] ?: '-';
+                $people[$k] = $people[$k] ?? ['id' => $r['user']['id'], 'name' => $r['user']['name'] ?: '—', 'quotes' => 0, 'value' => 0.0, 'open' => 0, 'follow' => 0, 'won' => 0, 'wonValue' => 0.0, 'closed' => 0];
+                $pp = &$people[$k]; $pp['quotes']++; $pp['value'] += $r['value'];
+                if ($r['stage'] === 'OPEN') $pp['open']++;
+                if ($r['stage'] === 'OPEN' && $r['needsFollow']) $pp['follow']++;
+                if ($r['stage'] === 'WON') { $pp['won']++; $pp['wonValue'] += $r['value']; }
+                if ($r['stage'] === 'CLOSED') $pp['closed']++;
+                unset($pp);
+            }
+        }
+        foreach ($tiles as &$tv) $tv['value'] = round($tv['value'], 2); unset($tv);
+        $people = array_values($people); usort($people, fn($a, $b) => $b['quotes'] <=> $a['quotes']);
+        $decided = $tiles['WON']['n'] + $tiles['CLOSED']['n'];
+        $users = $all ? db()->query('SELECT DISTINCT u.id, u.name FROM `Quotation` q JOIN `User` u ON u.id=q.userId ORDER BY u.name')->fetchAll() : [];
+        sendSuccess(['rows' => $rows, 'tiles' => $tiles, 'ages' => $ageB, 'people' => $people, 'users' => $users, 'seesAll' => $all, 'days' => $days,
+            'winRate' => $decided ? round(100 * $tiles['WON']['n'] / $decided) : null, 'statuses' => QuoteFollowController::STATUSES]);
+    }
+
     private static function auth(): array
     {
         return authenticate();

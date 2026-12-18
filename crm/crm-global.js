@@ -1712,7 +1712,8 @@
           setter.call(field, v.slice(0, a) + text + v.slice(b));
           field.dispatchEvent(new Event('input', { bubbles: true }));
         }
-        pasteNote('📋 Screenshot added to the text — it shows as a picture once saved / sent');
+        pasteNote('📋 Screenshot added — it shows as a picture under the box');
+        syncStrip(field);
       }).catch(function (er) { pasteNote(er.message, true); });
   }
 
@@ -1769,9 +1770,81 @@
     document.addEventListener('keydown', function k(ev) { if (ev.key === 'Escape') { o.remove(); document.removeEventListener('keydown', k); } });
     document.body.appendChild(o);
   }
+  /* v11.78: while you write, screenshots pasted into a text box show as thumbnails right under it
+     (tap one to see it big, × takes it out of the text). The link stays in the text so the picture
+     also shows wherever the text is shown after saving. */
+  function stripHost(field) {
+    var p = field.parentElement;
+    if (!p) return null;
+    var cs = getComputedStyle(p);   // a box sitting in a row (text + send button) → put the pictures under the row
+    if (/flex/.test(cs.display) && !/column/.test(cs.flexDirection) && p.parentElement) return p;
+    return field;
+  }
+  function pastedUrls(v) {
+    var out = [];
+    String(v || '').replace(PASTED_RE, function (u) { if (out.indexOf(u) === -1) out.push(u); return u; });
+    return out;
+  }
+  function setFieldValue(field, v) {
+    var proto = field.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, v);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function syncStrip(field) {
+    if (!field || field.isContentEditable || field.hasAttribute('data-no-paste')) return;
+    var urls = pastedUrls(field.value), strip = field._pzStrip;
+    if (!urls.length || !field.isConnected) { if (strip) { strip.remove(); field._pzStrip = null; } return; }
+    if (!strip || !strip.isConnected) {
+      strip = document.createElement('div');
+      strip.className = 'crm-pz-strip'; strip.setAttribute('data-pasted-strip', '');
+      strip.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 2px;align-items:flex-start';
+      var host = stripHost(field);
+      if (!host) return;
+      host.insertAdjacentElement('afterend', strip);
+      field._pzStrip = strip; strip._field = field; strip._key = '';
+    }
+    var key = urls.join('|');
+    if (strip._key === key) return;
+    strip._key = key; strip.innerHTML = '';
+    urls.forEach(function (u, i) {
+      var box = document.createElement('div');
+      box.setAttribute('data-pasted-thumb', String(i + 1));
+      box.style.cssText = 'position:relative;width:96px;height:72px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.12)';
+      var im = document.createElement('img');
+      im.src = u; im.alt = 'Screenshot ' + (i + 1); im.title = 'Screenshot ' + (i + 1) + ' — tap to see it big';
+      im.style.cssText = 'width:100%;height:100%;object-fit:cover;cursor:zoom-in;display:block';
+      im.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+      im.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); bigPicture(u); });
+      var x = document.createElement('button');
+      x.type = 'button'; x.textContent = '×'; x.title = 'Take this screenshot out'; x.setAttribute('aria-label', 'Remove screenshot ' + (i + 1));
+      x.setAttribute('data-pasted-remove', String(i + 1));
+      x.style.cssText = 'position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(15,23,42,.75);color:#fff;font:700 14px/22px system-ui,sans-serif;cursor:pointer;padding:0';
+      x.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+      x.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        var esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        var v = String(field.value || '').replace(new RegExp('[ \\t]*(?:📷[ \\t]*)?' + esc + '[ \\t]?', 'g'), ' ').replace(/ +\n/g, '\n').replace(/^ +| +$/g, '');
+        setFieldValue(field, v);
+        syncStrip(field);
+      });
+      var n = document.createElement('span');
+      n.textContent = '📷 ' + (i + 1);
+      n.style.cssText = 'position:absolute;left:3px;bottom:3px;background:rgba(15,23,42,.7);color:#fff;border-radius:4px;padding:0 4px;font:600 10px/16px system-ui,sans-serif';
+      box.appendChild(im); box.appendChild(x); box.appendChild(n);
+      strip.appendChild(box);
+    });
+  }
+  function scanFields(root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll('textarea, input'), function (f) {
+      if (f._pzStrip || (f.value && f.value.indexOf('/api/pasted-images/') !== -1)) { if (typingField(f) || f._pzStrip) syncStrip(f); }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pasted-strip]'), function (st) { if (!st._field || !st._field.isConnected) st.remove(); });
+  }
+  document.addEventListener('input', function (e) { var f = e.target; if (f && (f.tagName === 'TEXTAREA' || f.tagName === 'INPUT') && (f._pzStrip || String(f.value || '').indexOf('/api/pasted-images/') !== -1)) syncStrip(f); }, true);
+  document.addEventListener('focusin', function (e) { var f = e.target; if (f && (f.tagName === 'TEXTAREA' || f.tagName === 'INPUT') && String(f.value || '').indexOf('/api/pasted-images/') !== -1) syncStrip(f); }, true);
   (function watchPictures() {
     var pend = null;
-    function run() { pend = null; pastedPictures(document.body); }
+    function run() { pend = null; pastedPictures(document.body); scanFields(document); }
     if (document.body) run(); else document.addEventListener('DOMContentLoaded', run);
     new MutationObserver(function () { if (!pend) pend = setTimeout(run, 250); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   })();

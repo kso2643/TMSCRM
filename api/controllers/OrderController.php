@@ -466,6 +466,22 @@ class OrderController
         return [$w ? implode(' AND ', $w) : '1=1', $p];
     }
 
+    /** GET /api/orders/item-suggest?q= — items on orders that match what is typed (for the search box's suggestions). */
+    public function itemSuggest(): void
+    {
+        authenticate();
+        $q = trim((string) qp('q', ''));
+        if (mb_strlen($q) < 2) sendSuccess(['items' => []]);
+        [$iw, $ip] = self::itemMatch('i', $q);
+        $s = db()->prepare("SELECT MAX(i.itemCode) AS itemCode, MAX(i.productName) AS productName, MAX(i.brand) AS brand, COUNT(DISTINCT i.orderId) AS orders,
+                                   SUM(COALESCE(i.quantity,0)) AS qty, MAX(i.unit) AS unit, MAX(o.orderDate) AS lastAt
+                            FROM `CustomerOrderItem` i JOIN `CustomerOrder` o ON o.id=i.orderId WHERE $iw
+                            GROUP BY COALESCE(NULLIF(UPPER(i.itemCode),''), UPPER(i.productName)) ORDER BY orders DESC, lastAt DESC LIMIT 10");
+        $s->execute($ip);
+        sendSuccess(['items' => array_map(fn($r) => ['itemCode' => $r['itemCode'], 'productName' => $r['productName'], 'brand' => $r['brand'], 'orders' => (int) $r['orders'],
+            'qty' => (float) $r['qty'], 'unit' => $r['unit'] ?: 'Nos', 'lastAt' => $r['lastAt']], $s->fetchAll())]);
+    }
+
     /**
      * GET /api/orders/item-summary?item=... (+ the list's filters) — for the items that match:
      * total ordered / supplied / pending / value, the matching products, the top customers and the
@@ -1001,6 +1017,21 @@ class OrderController
             $shaped['invoiceNos'] = $invNos[$r['id']] ?? [];
             return $shaped;
         }, $rows2);
+        // v11.78: searching by item → each order shows the items that matched
+        $iq = trim((string) qp('item', '')); $sq = trim((string) qp('search', ''));
+        if ($items && ($iq !== '' || $sq !== '')) {
+            if ($iq !== '') [$mw, $mp] = self::itemMatch('mi', $iq);
+            else { $mw = '(mi.productName LIKE ? OR mi.itemCode LIKE ?)'; $mp = ["%$sq%", "%$sq%"]; }
+            $ids = array_column($items, 'id');
+            $ms = db()->prepare("SELECT mi.orderId, mi.itemCode, mi.productName, mi.brand, mi.quantity, mi.unit, mi.supplied FROM `CustomerOrderItem` mi
+                                 WHERE mi.orderId IN (" . implode(',', array_fill(0, count($ids), '?')) . ") AND $mw ORDER BY mi.createdAt");
+            $ms->execute(array_merge($ids, $mp));
+            $by = [];
+            foreach ($ms->fetchAll() as $m) $by[$m['orderId']][] = ['itemCode' => $m['itemCode'], 'productName' => $m['productName'], 'brand' => $m['brand'],
+                'quantity' => $m['quantity'] !== null ? (float) $m['quantity'] : null, 'unit' => $m['unit'], 'supplied' => !empty($m['supplied'])];
+            foreach ($items as &$it) $it['matchedItems'] = $by[$it['id']] ?? [];
+            unset($it);
+        }
 
         sendPaginated($items, $total, $page, $limit, 'Orders fetched');
     }

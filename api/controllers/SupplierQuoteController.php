@@ -88,6 +88,19 @@ class SupplierQuoteController
         return implode("\n", $lines);
     }
 
+    /** v11.78: the same message as an opening + item rows, for the table (e-mail / copy as a table). */
+    private static function messageParts(string $vendor, array $items, ?string $requestNo, ?string $customer = null): array
+    {
+        $intro = ['Dear ' . $vendor . ',', '', 'Please send your best price, discount and delivery lead time for the following' . ($requestNo ? ' (our ref ' . $requestNo . ')' : '') . ':'];
+        if ($customer) $intro[] = 'Customer: ' . $customer;
+        $rows = [];
+        foreach (array_values($items) as $it) {
+            $rows[] = ['itemCode' => (string) ($it['itemCode'] ?? ''), 'productName' => (string) ($it['productName'] ?? ''), 'brand' => (string) ($it['brand'] ?? ''),
+                       'quantity' => $it['quantity'] !== null ? (float) $it['quantity'] : null, 'unit' => $it['unit'] ?: 'Nos'];
+        }
+        return ['intro' => implode("\n", $intro), 'rows' => $rows, 'closing' => 'Thank you.'];
+    }
+
     // GET /api/price-requests/batch/:bid/supplier
     public function index(string $bid): void
     {
@@ -133,6 +146,7 @@ class SupplierQuoteController
         log_activity($auth['id'], 'SUPPLIER_PRICE_ASKED', 'PriceRequestBatch', $bid, ['vendor' => $vendorName, 'items' => count($pick)]);
         sendSuccess(['quotes' => self::quotes($bid), 'message' => self::message($vendorName, $pick, $items[0]['requestNo'] ?? null, $items[0]['companyName'] ?? null),
                      'customer' => $items[0]['companyName'] ?? null,
+                     'table' => self::messageParts($vendorName, $pick, $items[0]['requestNo'] ?? null, $items[0]['companyName'] ?? null),
                      'vendor' => ['name' => $vendorName, 'phone' => $vendor['phone'] ?? null, 'email' => $vendor['email'] ?? null]],
                     'Supplier request ready — send the message to ' . $vendorName, 201);
     }

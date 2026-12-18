@@ -1,3 +1,48 @@
+# Update — 18 Dec: Screenshot thumbnails, CEO Desk quote tracking, supplier mail as a table, order item search
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No new files and no database changes.
+
+## 1. Pasted screenshots show as thumbnails (every page)
+- Take a screenshot and press **Ctrl+V** in any text box (task description, notes, replies…). A **thumbnail now shows right under the box** straight away.
+- **Tap a thumbnail** to see it big. **×** on a thumbnail takes that screenshot out of the text.
+- Several screenshots show side by side, numbered 📷 1, 📷 2…
+- The link stays in the text, so after saving the picture still shows wherever the text is shown.
+
+## 2. CEO Desk — 🎯 Quote tracking (new tab)
+- Follows every quote **from the price → quotation → follow-up → order**.
+- **Tiles** (click one to filter):
+  - Waiting for price
+  - Priced — no quotation yet (CEO Desk items)
+  - Open
+  - ⚠ Needs follow-up
+  - PO received
+  - Closed / lost
+- **Each quote shows:**
+  - days since it was given;
+  - the last follow-up and how many days ago (red **"⚠ follow up now"** when over the limit, 7 days by default; choose 3–30);
+  - the latest note;
+  - the CEO Desk number it came from;
+  - an order the customer placed after the quote.
+- Change the follow-up status right there. **💬 Notes** opens the quotation's notes.
+- Also shows the win rate, open quotes by age (0–7, 8–15, 16–30, 31–60, 60+ days), a **Person-wise** summary, filters (person, TMS/APJ, only CEO Desk quotes, dates, search) and **⬇ CSV**.
+- Admins, Managers and the Super Admin see everyone's quotes; others see their own.
+
+## 3. Supplier request message as a table
+- After **Create supplier requests**, each supplier's message is now a **table**: S.No, Item code, Description, Brand, Qty, Unit, plus empty **Your price / Discount % / Delivery** columns for the supplier to fill.
+- You can edit the opening lines, the closing line and the qty, and **×** leaves an item out.
+- **⧉ Copy as table**: paste into Outlook / Gmail (Ctrl+V) and it arrives as a real table.
+- **✉ E-mail**: opens the mail and copies the table. In the mail press **Ctrl+A, then Ctrl+V** to replace the text with the table.
+- **WhatsApp**: sends the same rows as text lines.
+- **⬇ Excel**: downloads the table to attach.
+- **✎ Plain text**: switches back to the old editable text.
+
+## 4. Orders — item name search made easy to find
+- A **full-width "Item search" bar** now sits above the filters. As you type, it **suggests matching items** with how many orders have each.
+- Pick one, or just type: you get the orders that have that item. **Each order shows the matching item lines** (code, name, qty, ✓ supplied) under the customer, plus the item totals and monthly movements.
+- The normal **Search** box also shows the matching items when it finds orders by item.
+
+---
+
 # Update — 17 Dec: Select and delete products; assign work from Chat
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once.

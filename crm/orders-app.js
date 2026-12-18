@@ -106,6 +106,12 @@
       '.ox-pick{width:16px;height:16px;margin-right:.45rem;vertical-align:middle;cursor:pointer;accent-color:#b91c1c}.ox-picked>td{background:#fef2f2 !important}.dark .ox-picked>td{background:rgba(185,28,28,.15) !important}',
       '.ox-bulkbar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.6rem .9rem;margin-bottom:.6rem;border:1px solid #fca5a5;background:#fef2f2;border-radius:.75rem;color:#7f1d1d}.dark .ox-bulkbar{background:rgba(185,28,28,.15);color:#fecaca}',
       '.ox-lock tr.table-row:hover>td:nth-child(-n+2){background:#f8fafc}.dark .ox-lock tr.table-row:hover>td:nth-child(-n+2){background:#1e293b}',
+      '#ox-item-sug{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:40;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 28px rgba(15,23,42,.16);max-height:340px;overflow:auto}',
+      '.dark #ox-item-sug{background:#1e293b;border-color:#334155}',
+      '.ox-sug{display:block;width:100%;text-align:left;padding:.5rem .8rem;border:0;background:none;cursor:pointer;font-size:.88rem;color:inherit}',
+      '.ox-sug:hover,.ox-sug.on{background:rgba(30,58,138,.08)}.ox-sug small{display:block;color:#64748b;font-size:.75rem}.ox-sug-none{padding:.6rem .8rem;color:#64748b;font-size:.85rem}',
+      '.ox-matched{margin-top:.3rem;font-weight:400;font-size:.76rem;line-height:1.35;color:#1e3a8a;white-space:normal;max-width:22rem}.dark .ox-matched{color:#93c5fd}',
+      '.ox-matched b{font-weight:700}.ox-matched .q{color:#475569}.ox-matched .ok{color:#15803d;font-weight:600}',
       '.ox-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;align-items:end}',
       '@media(min-width:768px){.ox-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}',
       '@media(min-width:1280px){.ox-filters{grid-template-columns:repeat(8,minmax(0,1fr))}}',
@@ -288,6 +294,52 @@
     var flash = '';
 
     var stats = el('div', { class: 'ox-stats' });
+    /* v11.78: search orders by item name / code — a full-width bar with suggestions as you type.
+       Lists the orders that have the item (each shows the lines that matched) and adds up its totals. */
+    var itemI = el('input', { type: 'search', class: INPUT, id: 'ox-item', autocomplete: 'off', placeholder: '🔎 Search orders by item name or code — e.g. APKT 1604, end mill, Taegutec drill',
+      'aria-label': 'Search orders by item name or code', style: 'font-size:1rem;padding:.7rem .9rem;width:100%' });
+    var itemSug = el('div', { id: 'ox-item-sug', role: 'listbox', style: 'display:none' });
+    var itemClear = el('button', { type: 'button', class: 'btn-secondary', id: 'ox-item-clear', text: '✕ Clear', style: 'display:none', onclick: function () { pickItem(''); } });
+    var itemBar = el('div', { class: 'card p-3', id: 'ox-item-bar', style: 'border-left:4px solid #1e3a8a' }, [
+      el('label', { for: 'ox-item', class: 'text-sm font-semibold', style: 'display:block;margin-bottom:.35rem', text: 'Item search — find every order with an item' }),
+      el('div', { style: 'display:flex;gap:.5rem;align-items:center;position:relative' }, [el('div', { style: 'flex:1;position:relative' }, [itemI, itemSug]), itemClear])]);
+    var it2, sugSeq = 0, sugActive = -1;
+    function pickItem(v) {
+      itemI.value = v; itemQ = v.trim(); itemSug.style.display = 'none'; itemClear.style.display = itemQ ? '' : 'none';
+      load();
+    }
+    function suggest() {
+      var v = itemI.value.trim(), my = ++sugSeq;
+      if (v.length < 2) { itemSug.style.display = 'none'; return; }
+      api('GET', '/orders/item-suggest?q=' + encodeURIComponent(v)).then(function (r) {
+        if (my !== sugSeq) return;
+        var list = (r.data && r.data.items) || [];
+        itemSug.innerHTML = ''; sugActive = -1;
+        if (!list.length) { itemSug.appendChild(el('div', { class: 'ox-sug-none', text: 'No order has an item like “' + v + '”' })); itemSug.style.display = ''; return; }
+        list.forEach(function (x) {
+          var label = x.itemCode || x.productName;
+          itemSug.appendChild(el('button', { type: 'button', class: 'ox-sug', role: 'option', 'data-sug': label, onmousedown: function (e) { e.preventDefault(); }, onclick: function () { pickItem(label); } }, [
+            el('b', { text: x.itemCode || '' }), el('span', { text: (x.itemCode ? ' — ' : '') + (x.productName || '') + (x.brand ? ' · ' + x.brand : '') }),
+            el('small', { text: x.orders + ' order' + (x.orders === 1 ? '' : 's') + ' · ' + fmtQty(x.qty) + ' ' + x.unit + (x.lastAt ? ' · last ' + fmtDate(x.lastAt) : '') })]));
+        });
+        itemSug.style.display = '';
+      }).catch(function () {});
+    }
+    itemI.addEventListener('input', function () {
+      itemClear.style.display = itemI.value ? '' : 'none';
+      clearTimeout(it2); it2 = setTimeout(function () { suggest(); var v = itemI.value.trim(); if (v.length === 1) return; itemQ = v; load(); }, 350);
+    });
+    itemI.addEventListener('keydown', function (e) {
+      var opts = itemSug.querySelectorAll('.ox-sug');
+      if (e.key === 'Escape') { itemSug.style.display = 'none'; return; }
+      if (!opts.length || itemSug.style.display === 'none') return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); sugActive = (sugActive + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length;
+        Array.prototype.forEach.call(opts, function (o, k) { o.classList.toggle('on', k === sugActive); });
+      } else if (e.key === 'Enter') { e.preventDefault(); if (sugActive >= 0) opts[sugActive].click(); else pickItem(itemI.value); }
+    });
+    itemI.addEventListener('blur', function () { setTimeout(function () { itemSug.style.display = 'none'; }, 150); });
+    itemI.value = itemQ; itemClear.style.display = itemQ ? '' : 'none';
     var filters = el('div', { class: 'ox-filters' });
     var flashBox = el('div');
     var itemBox = el('div', { id: 'ox-item-sum' });   // v11.70: item totals + monthly movements
@@ -305,7 +357,7 @@
           el('button', { class: 'btn-primary', onclick: function () { openOrderDialog(null, load); } }, [ic('plus'), ' New order'])
         ])
       ]),
-      regBox, confirmBox, stats, filters, flashBox, itemBox, body
+      regBox, confirmBox, stats, itemBar, filters, flashBox, itemBox, body
     ]));
     // ── typed-in items waiting for their code to be confirmed (Manager / Admin / Super Admin) ──
     function loadPending() {
@@ -537,11 +589,8 @@
       var srch = el('input', { type: 'search', class: INPUT, id: 'ox-search', placeholder: 'ORD-2611-0005, customer, PO no., item', value: searchQ });
       var st;
       srch.addEventListener('input', function () { clearTimeout(st); st = setTimeout(function () { searchQ = srch.value.trim(); load(); }, 300); });
-      // v11.70: item name / code - lists the orders with it and adds up its totals + monthly movements
-      var itemI = el('input', { type: 'search', class: INPUT, id: 'ox-item', placeholder: 'e.g. APKT 1604, end mill', value: itemQ });
-      var it2;
-      itemI.addEventListener('input', function () { clearTimeout(it2); it2 = setTimeout(function () { var v = itemI.value.trim(); if (v.length === 1) return; itemQ = v; load(); }, 350); });
-      [labelled('Search', srch), labelled('Item name / code', itemI), labelled('From', fromI), labelled('To', toI),
+      itemI.value = itemQ; itemClear.style.display = itemQ ? '' : 'none';   // v11.78: the item search is the big bar above the filters
+      [labelled('Search', srch), labelled('From', fromI), labelled('To', toI),
        labelled('Sales engineer', sel('All engineers', engineers.map(function (e2) { return [e2.id, e2.name]; }), engineerId, function (v) { engineerId = v; })),
        labelled('Delivery', sel('All delivery statuses', [['OPEN', 'Not fully supplied (pending + partly)']].concat(DELIVERY_STATUSES), deliveryStatus, function (v) { deliveryStatus = v; })),
        labelled('Price / proforma', sel('All', PROFORMA_STATUSES, proformaStatus, function (v) { proformaStatus = v; })),
@@ -626,6 +675,18 @@
       return el('span', { class: overdue ? 'ox-overdue' : '', text: fmtDate(o.expectedDeliveryDate) + (overdue ? ' · overdue' : '') });
     }
 
+    // v11.78: the items of this order that matched the item search / search box
+    function matchedCell(o) {
+      var m = o.matchedItems;
+      if (!m || !m.length) return null;
+      var box = el('div', { class: 'ox-matched', 'data-order-matched': o.id });
+      m.slice(0, 3).forEach(function (x) {
+        box.appendChild(el('div', { title: (x.itemCode || '') + ' ' + (x.productName || '') }, [el('span', { text: '🔎 ' }), el('b', { text: x.itemCode || '' }), (x.itemCode ? ' ' : '') + (x.productName || ''),
+          x.quantity != null ? el('span', { class: 'q', text: ' × ' + fmtQty(x.quantity) + ' ' + (x.unit || '') }) : null, x.supplied ? el('span', { class: 'ok', text: ' ✓ supplied' }) : null]));
+      });
+      if (m.length > 3) box.appendChild(el('div', { class: 'text-muted', text: '+ ' + (m.length - 3) + ' more matching item' + (m.length - 3 === 1 ? '' : 's') }));
+      return box;
+    }
     function renderTable() {
       var heads = ['', 'Order no.', 'Customer', 'TMS / APJ', 'Sales engineer', 'Type', 'Brand', 'Order date', 'Expected date', 'Price / proforma', 'Procurement', 'Delivery', 'Invoice', 'Materials', 'PDF'];
       var tbody = el('tbody');
@@ -650,7 +711,7 @@
               return cb;
             })() : null, el('span', { class: 'ox-caret', text: '▸' })]),
             el('td', { class: 'px-3 py-3 ox-nowrap', 'data-order-no': o.orderNo || '' }, o.orderNo ? [el('span', { class: 'ox-no', text: o.orderNo }), copyNoBtn(o.orderNo)] : [el('span', { class: 'text-muted', text: '—' })]),
-            el('td', { class: 'px-3 py-3 font-medium ox-nowrap', text: (o.customer && o.customer.companyName) || '—' }),
+            el('td', { class: 'px-3 py-3 font-medium ox-nowrap' }, [(o.customer && o.customer.companyName) || '—', matchedCell(o)]),
             el('td', { class: 'px-3 py-3', 'data-order-firm-cell': o.id }, [o.firm ? el('span', { class: 'badge ' + (o.firm === 'APJ' ? 'badge-green' : 'badge-blue'), text: o.firm }) : el('span', { class: 'text-muted', text: '—' })]),
             el('td', { class: 'px-3 py-3 ox-nowrap' }, [el('span', { class: 'ox-eng', title: 'Show materials', text: (o.engineer && o.engineer.name) || '—' })]),
             el('td', { class: 'px-3 py-3' }, [el('span', { class: 'badge ' + TYPE_BADGE[o.orderType], text: labelOf(ORDER_TYPES, o.orderType) })]),

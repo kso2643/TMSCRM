@@ -899,7 +899,8 @@
     // The Tasks page lives here now (unless the Super Admin hid Tasks for this user)
     var tasksHidden = false;
     try { tasksHidden = ((JSON.parse(localStorage.getItem('crm_page_access') || 'null') || {}).access || {}).tasks === 'hidden'; } catch (e) {}
-    var viewList = [['desk', '📨 Desk'], ['quotes', '📄 Quotations']];
+    var viewList = [['desk', '📨 Desk'], ['quotes', '📄 Quotations'], ['track', '🎯 Quote tracking']];
+    var trackView = el('div', { id: 'md-track', style: 'display:none' });
     var canPrice = (state.role === 'SUPER_ADMIN' || state.role === 'ADMIN') && window.SupplierPanel;
     if (canPrice) viewList.push(['prices', '💰 Price requests']);
     if (!tasksHidden && window.Tasks) viewList.push(['tasks', '✅ Tasks']);
@@ -917,18 +918,21 @@
       Array.prototype.forEach.call(views.children, function (b) { b.classList.toggle('on', b.getAttribute('data-view') === v); });
       deskView.style.display = v === 'desk' ? '' : 'none'; quoteView.style.display = v === 'quotes' ? '' : 'none'; taskView.style.display = v === 'tasks' ? '' : 'none';
       priceView.style.display = v === 'prices' ? '' : 'none';
+      trackView.style.display = v === 'track' ? '' : 'none';
+      if (v === 'track') trackingView(trackView);
       fundView.style.display = v === 'funds' ? '' : 'none';
       if (v === 'funds' && !fundsMounted) { fundsMounted = true; window.FundPlan.mount(fundView); }
       if (v === 'quotes') quotesView(quoteView);
       if (v === 'prices' && !pricesMounted) { pricesMounted = true; pricesView(priceView); }
       if (v === 'tasks' && !tasksMounted) { tasksMounted = true; window.Tasks.mountPage(taskView); }
-      try { if (!(v === 'funds' && /^#funds/.test(location.hash))) history.replaceState(null, '', v === 'quotes' ? '#quotes' : v === 'tasks' ? '#tasks' : v === 'prices' ? '#prices' : v === 'funds' ? '#funds' : location.pathname); } catch (e) {}
+      try { if (!(v === 'funds' && /^#funds/.test(location.hash))) history.replaceState(null, '', v === 'quotes' ? '#quotes' : v === 'track' ? '#track' : v === 'tasks' ? '#tasks' : v === 'prices' ? '#prices' : v === 'funds' ? '#funds' : location.pathname); } catch (e) {}
     }
-    root.appendChild(views); root.appendChild(deskView); root.appendChild(quoteView); root.appendChild(priceView); root.appendChild(taskView); root.appendChild(fundView);
+    root.appendChild(views); root.appendChild(deskView); root.appendChild(quoteView); root.appendChild(trackView); root.appendChild(priceView); root.appendChild(taskView); root.appendChild(fundView);
     if (canFunds && /^#funds/.test(location.hash)) setTimeout(function () { showView('funds'); }, 0);
     if (canPrice && /^#prices/.test(location.hash)) setTimeout(function () { showView('prices'); }, 0);
     content.appendChild(root);
     if (location.hash === '#quotes') setTimeout(function () { showView('quotes'); }, 0);
+    if (location.hash === '#track') setTimeout(function () { showView('track'); }, 0);
     var th = location.hash.match(/^#tasks(?:-([a-z]+))?$/);
     if (th && !tasksHidden && window.Tasks) {
       if (th[1]) try { localStorage.setItem('crm_tasks_tab', th[1]); } catch (e) {}
@@ -937,7 +941,7 @@
     var origRender = renderList;
     renderList = function () { stSel.value = state.status; origRender(); };
     api('GET', '/md-desk/recipients').then(function (j) { state.users = j.data.users || []; state.allUsers = j.data.allUsers || state.users; state.canGroups = !!j.data.canSendToGroups; renderForm(); }).catch(function () { renderForm(); });
-    load().then(function () { var h = location.hash.slice(1); if (h && h !== 'quotes' && !/^tasks/.test(h) && !/^prices/.test(h) && !/^funds/.test(h)) open(decodeURIComponent(h)); });
+    load().then(function () { var h = location.hash.slice(1); if (h && h !== 'quotes' && h !== 'track' && !/^tasks/.test(h) && !/^prices/.test(h) && !/^funds/.test(h)) open(decodeURIComponent(h)); });
     timer = setInterval(function () { if (document.visibilityState === 'visible' && !document.querySelector('.md-modal')) load(); }, 30000);
   }
 
@@ -1046,6 +1050,134 @@
           .concat(keys.map(function (s) { return el('td', { class: 'md-n' }, [p.st[s] ? el('button', { type: 'button', class: 'md-btn sm', text: String(p.st[s]), onclick: function () { qf.user = k; qf.status = s; qf.by = 'list'; quotesView(host); } }) : el('span', { class: 'md-sub', text: '—' })]); })));
       }));
       box.appendChild(el('div', { style: 'overflow-x:auto' }, [el('table', { class: 'md-qtable', id: 'md-q-person' }, [el('thead', {}, [el('tr', {}, ['Engineer / admin', 'Quotations', 'Value'].concat(keys.map(function (s) { return QN.STATUS[s][0]; })).map(function (h, i) { return el('th', { class: i ? 'md-n' : '', text: h }); }))]), tb])]));
+    }
+    load();
+  }
+
+  /* ── 🎯 Quote tracking (v11.78): every quote from price → quotation → follow-up → order ──
+     Tiles: waiting for price · priced, no quotation yet · open · needs follow-up · PO received · closed.
+     Each quote: days since it was given, days since the last follow-up (red when over the limit),
+     follow-up status (change it here), notes, the CEO Desk item it came from, and an order the
+     customer placed after the quote. Age of open quotes, person-wise summary, CSV download. */
+  var tf = { stage: '', user: '', company: '', q: '', from: '', to: '', source: '', days: 7, by: 'list' };
+  var STAGE = { WAIT_PRICE: ['Waiting for price', '#b45309'], NOT_QUOTED: ['Priced — no quotation yet', '#c2410c'], OPEN: ['Open (follow-up)', '#1d4ed8'],
+                FOLLOW: ['⚠ Needs follow-up', '#dc2626'], WON: ['PO received', '#15803d'], CLOSED: ['Closed / lost', '#64748b'] };
+  function trackingView(host) {
+    var QN = window.QuoteNotes;
+    clear(host);
+    var tiles = el('div', { class: 'md-qtiles', id: 'md-t-tiles' });
+    var extra = el('div', { id: 'md-t-extra', style: 'display:flex;gap:1rem;flex-wrap:wrap;align-items:center;margin:-.2rem 0 .7rem;font-size:.8rem' });
+    var who = el('select', { id: 'md-t-user' }, [el('option', { value: '', text: 'Everyone' })]);
+    var co = el('select', { id: 'md-t-co' }, [['', 'TMS & APJ'], ['TMS', 'TMS'], ['APJ', 'APJ']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var srcSel = el('select', { id: 'md-t-src' }, [['', 'All quotes'], ['desk', 'Only from CEO Desk']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var daysSel = el('select', { id: 'md-t-days', title: 'A quote with no follow-up for this many days is flagged' }, [3, 5, 7, 10, 15, 30].map(function (d) { return el('option', { value: String(d), text: 'Follow up every ' + d + ' days' }); }));
+    var by = el('select', { id: 'md-t-by' }, [['list', 'List'], ['person', 'Person-wise']].map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    var fromI = el('input', { type: 'date', id: 'md-t-from', title: 'Quote date from', value: tf.from });
+    var toI = el('input', { type: 'date', id: 'md-t-to', title: 'Quote date to', value: tf.to });
+    var q = el('input', { type: 'search', id: 'md-t-search', placeholder: 'Quotation no., customer, CEO-… no.', value: tf.q });
+    var csv = el('button', { type: 'button', class: 'md-btn sm', id: 'md-t-csv', text: '⬇ CSV' });
+    who.value = tf.user; co.value = tf.company; srcSel.value = tf.source; daysSel.value = String(tf.days); by.value = tf.by;
+    var box = el('div', { id: 'md-t-list' });
+    host.appendChild(el('div', { class: 'md-card' }, [
+      el('p', { class: 'md-sub', style: 'margin:0 0 .6rem', text: 'Follow every quote from the price to the order. Click a tile to see only those quotes.' }),
+      tiles, extra, el('div', { class: 'md-bar' }, [who, co, srcSel, daysSel, by, fromI, toI, q, csv]), box]));
+    var t, last = null;
+    who.onchange = function () { tf.user = who.value; load(); };
+    co.onchange = function () { tf.company = co.value; load(); };
+    srcSel.onchange = function () { tf.source = srcSel.value; load(); };
+    daysSel.onchange = function () { tf.days = Number(daysSel.value); load(); };
+    by.onchange = function () { tf.by = by.value; draw(); };
+    fromI.onchange = function () { tf.from = fromI.value; load(); };
+    toI.onchange = function () { tf.to = toI.value; load(); };
+    q.oninput = function () { clearTimeout(t); t = setTimeout(function () { tf.q = q.value.trim(); load(); }, 300); };
+    csv.onclick = function () {
+      if (!last) return;
+      var head = ['Quotation / desk no.', 'CEO Desk no.', 'Company', 'Date', 'Customer', 'Engineer / from', 'Value', 'Stage', 'Follow-up status', 'Days since quote', 'Last follow-up', 'Days since follow-up', 'Notes', 'Order after quote'];
+      var out = [head].concat(shown().map(function (r) {
+        return [r.quotationNumber || '', r.desk ? r.desk.deskNo : '', r.company || '', r.date || '', r.customer || '', r.user.name || '', r.value, STAGE[r.stage][0], r.followStatus ? (last.statuses[r.followStatus] || r.followStatus) : '',
+          r.age, r.lastTouch ? String(r.lastTouch).slice(0, 10) : '', r.sinceTouch, r.noteCount, r.order ? r.order.orderNo + ' (' + String(r.order.orderDate).slice(0, 10) + ')' : ''];
+      }));
+      var txt = out.map(function (row) { return row.map(function (c) { c = String(c == null ? '' : c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\r\n');
+      var u = URL.createObjectURL(new Blob(['\ufeff' + txt], { type: 'text/csv' })), a = document.createElement('a');
+      a.href = u; a.download = 'quote-tracking-' + new Date().toISOString().slice(0, 10) + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 2000);
+    };
+    function shown() {
+      return last.rows.filter(function (r) { return !tf.stage || (tf.stage === 'FOLLOW' ? r.stage === 'OPEN' && r.needsFollow : r.stage === tf.stage); });
+    }
+    function load() {
+      clear(box).appendChild(el('div', { class: 'md-empty', text: 'Loading…' }));
+      var qs = ['days=' + tf.days];
+      if (tf.user) qs.push('user=' + encodeURIComponent(tf.user));
+      if (tf.company) qs.push('company=' + tf.company);
+      if (tf.source) qs.push('source=' + tf.source);
+      if (tf.from) qs.push('from=' + tf.from);
+      if (tf.to) qs.push('to=' + tf.to);
+      if (tf.q) qs.push('q=' + encodeURIComponent(tf.q));
+      api('GET', '/md-desk/tracking?' + qs.join('&')).then(function (j) { last = j.data; draw(); })
+        .catch(function (e) { clear(box).appendChild(el('div', { class: 'md-empty', style: 'color:#b91c1c', text: e.message })); });
+    }
+    function draw() {
+      var d = last; if (!d) return;
+      if (who.options.length <= 1) d.users.forEach(function (u) { who.appendChild(el('option', { value: u.id, text: u.name })); });
+      who.value = tf.user; who.style.display = d.seesAll ? '' : 'none';
+      clear(tiles);
+      var all = d.rows.length, allV = d.rows.reduce(function (a, r) { return a + (r.value || 0); }, 0);
+      [['', 'All quotes', '#1e3a8a', all, allV]].concat(Object.keys(STAGE).map(function (k) { return [k, STAGE[k][0], STAGE[k][1], d.tiles[k].n, d.tiles[k].value]; })).forEach(function (x) {
+        tiles.appendChild(el('button', { type: 'button', class: 'md-qtile' + (tf.stage === x[0] ? ' on' : ''), style: '--c:' + x[2], 'data-ttile': x[0] || 'ALL',
+          onclick: function () { tf.stage = tf.stage === x[0] ? '' : x[0]; if (tf.by === 'person') { tf.by = 'list'; by.value = 'list'; } draw(); } },
+          [el('b', { text: String(x[3]) }), el('span', { text: x[1] }), x[4] ? el('small', { text: '₹' + Math.round(x[4]).toLocaleString('en-IN') }) : null]));
+      });
+      clear(extra);
+      extra.appendChild(el('span', { 'data-t-win': '', html: null, text: 'Win rate: ' + (d.winRate == null ? '— (no quote decided yet)' : d.winRate + '% of decided quotes') }));
+      var ages = el('span', { 'data-t-ages': '' }, [el('b', { text: 'Open quotes by age: ' })]);
+      Object.keys(d.ages).forEach(function (k) { ages.appendChild(el('span', { class: 'md-badge', style: '--c:' + (k === '60+' || k === '31-60' ? '#dc2626' : k === '16-30' ? '#d97706' : '#1d4ed8') + ';margin-right:.25rem', text: k + ' days: ' + d.ages[k] })); });
+      extra.appendChild(ages);
+      clear(box);
+      if (tf.by === 'person') return person(d);
+      var rows = shown();
+      if (!rows.length) { box.appendChild(el('div', { class: 'md-empty', text: 'No quotes here.' })); return; }
+      var tb = el('tbody', {}, rows.map(function (r) {
+        var stageCell = el('td', {}, [el('span', { class: 'md-badge', style: '--c:' + STAGE[r.stage][1], text: STAGE[r.stage][0] })]);
+        if (r.kind === 'QUOTE' && QN) {
+          var sel = el('select', { class: 'md-q-sel', 'data-tsel': r.id, title: 'Change follow-up status', style: 'margin-top:.25rem' }, Object.keys(QN.STATUS).map(function (k) { return el('option', { value: k, text: QN.STATUS[k][0] }); }));
+          sel.value = r.followStatus;
+          sel.onchange = function () {
+            var note = '';
+            if (sel.value === 'OTHER') { note = prompt('Type the status:', r.followNote || '') || ''; if (!note.trim()) { sel.value = r.followStatus; return; } }
+            QN.api('PATCH', '/quote-follow/' + encodeURIComponent(r.id) + '/status', { status: sel.value, note: note.trim() }).then(function (x) { toast(x.message); load(); }).catch(function (e) { toast(e.message, 'err'); sel.value = r.followStatus; });
+          };
+          stageCell.appendChild(el('div', {}, [sel]));
+          if (r.followStatus === 'OTHER' && r.followNote) stageCell.appendChild(el('div', { class: 'md-sub', text: r.followNote }));
+        } else if (r.kind === 'DESK') stageCell.appendChild(el('div', { class: 'md-sub', text: r.priced + ' of ' + r.lines + ' item' + (r.lines === 1 ? '' : 's') + ' priced' }));
+        var late = r.needsFollow && (r.stage === 'OPEN' || r.kind === 'DESK');
+        return el('tr', { 'data-track': r.id, 'data-stage': r.stage, style: late ? 'background:rgba(220,38,38,.05)' : '' }, [
+          el('td', {}, [el('b', { text: r.quotationNumber || (r.desk ? r.desk.deskNo : '—') }),
+            el('div', { class: 'md-sub' }, [r.company ? firmBadge(r.company) : null, ' ' + dmy(r.date)]),
+            r.desk ? el('button', { type: 'button', class: 'md-badge', 'data-t-desk': r.desk.deskNo, style: '--c:#0f766e;border:0;cursor:pointer;margin-top:.2rem', title: 'Open the CEO Desk item', text: '# ' + r.desk.deskNo, onclick: function () { open(r.desk.id); } }) : null]),
+          el('td', { text: r.customer || '—' }),
+          el('td', {}, [r.user.name || '—', r.kind === 'DESK' ? el('div', { class: 'md-sub', text: r.desk.type === 'PRICE' ? 'Get price (CEO Desk)' : 'New quotation (CEO Desk)' }) : null]),
+          el('td', { class: 'md-n', text: r.value ? money(r.value) : '—' }),
+          stageCell,
+          el('td', { class: 'md-n', 'data-t-age': r.id }, [el('b', { text: (r.age == null ? '—' : r.age + ' d') }), el('div', { class: 'md-sub', text: 'since quote' })]),
+          el('td', { 'data-t-touch': r.id }, r.kind === 'QUOTE' ? [el('div', { style: late ? 'color:#dc2626;font-weight:700' : '', text: r.lastTouch ? dmy(r.lastTouch) + ' · ' + r.sinceTouch + ' d ago' : 'No follow-up yet' + (r.sinceTouch != null ? ' · ' + r.sinceTouch + ' d' : '') }),
+              late ? el('div', { class: 'md-sub', style: 'color:#dc2626', text: '⚠ follow up now' }) : null, r.lastNote ? el('div', { class: 'md-sub', style: 'max-width:240px', text: '“' + r.lastNote + '”' }) : null]
+            : [el('div', { style: late ? 'color:#dc2626;font-weight:700' : '', text: r.stage === 'WAIT_PRICE' ? 'Waiting ' + r.sinceTouch + ' d for the price' : 'Make the quotation — ' + r.sinceTouch + ' d' })]),
+          el('td', { 'data-t-order': r.id }, r.order ? [el('a', { href: '/orders/?q=' + encodeURIComponent(r.order.orderNo || ''), style: 'font-weight:600;color:#15803d', text: '✓ ' + (r.order.orderNo || 'Order') }), el('div', { class: 'md-sub', text: dmy(r.order.orderDate) + (r.order.value ? ' · ' + money(r.order.value) : '') })] : [el('span', { class: 'md-sub', text: '—' })]),
+          el('td', {}, r.kind === 'QUOTE' && QN ? [el('button', { class: 'md-btn sm', type: 'button', 'data-tnotes': r.id, text: '💬 Notes' + (r.noteCount ? ' (' + r.noteCount + ')' : ''), onclick: function () { QN.open(r.id, { onChange: load }); } })]
+            : [el('button', { class: 'md-btn sm', type: 'button', text: 'Open', onclick: function () { open(r.desk.id); } })])
+        ]);
+      }));
+      box.appendChild(el('div', { style: 'overflow-x:auto' }, [el('table', { class: 'md-qtable', id: 'md-t-table' }, [el('thead', {}, [el('tr', {}, ['Quote', 'Customer', 'Engineer / from', 'Value', 'Stage', 'Age', 'Last follow-up', 'Order', ''].map(function (h, i) { return el('th', { class: i === 3 || i === 5 ? 'md-n' : '', text: h }); }))]), tb])]));
+    }
+    function person(d) {
+      if (!d.people.length) { box.appendChild(el('div', { class: 'md-empty', text: 'No quotations here.' })); return; }
+      var tb = el('tbody', {}, d.people.map(function (p) {
+        return el('tr', { 'data-tperson': p.id || '' }, [el('td', {}, [el('b', { text: p.name })]), el('td', { class: 'md-n', text: String(p.quotes) }), el('td', { class: 'md-n', text: money(p.value) }),
+          el('td', { class: 'md-n', text: String(p.open) }), el('td', { class: 'md-n', style: p.follow ? 'color:#dc2626;font-weight:700' : '', text: String(p.follow) }),
+          el('td', { class: 'md-n', text: String(p.won) }), el('td', { class: 'md-n', text: money(p.wonValue) }), el('td', { class: 'md-n', text: String(p.closed) }),
+          el('td', { class: 'md-n', text: p.won + p.closed ? Math.round(100 * p.won / (p.won + p.closed)) + '%' : '—' })]);
+      }));
+      box.appendChild(el('div', { style: 'overflow-x:auto' }, [el('table', { class: 'md-qtable', id: 'md-t-person' }, [el('thead', {}, [el('tr', {}, ['Engineer / admin', 'Quotes', 'Value', 'Open', '⚠ Need follow-up', 'PO received', 'Won value', 'Closed', 'Win rate'].map(function (h, i) { return el('th', { class: i ? 'md-n' : '', text: h }); }))]), tb])]));
     }
     load();
   }

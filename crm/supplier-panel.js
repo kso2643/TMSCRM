@@ -72,7 +72,12 @@
       '.dark .sp-tbl tr.sp-item td{background:#1e293b}.sp-tbl tr.sp-chosen td{background:#ecfdf5}.dark .sp-tbl tr.sp-chosen td{background:#064e3b55}',
       '.sp-scroll{overflow-x:auto}.sp-r{text-align:right}',
       '.sp-badge{display:inline-block;border-radius:9999px;padding:.08rem .5rem;font-size:.7rem;font-weight:700;color:var(--c);background:color-mix(in srgb,var(--c) 14%,#fff)}',
-      '.sp-msgs{display:grid;gap:.6rem}@media(min-width:1100px){.sp-msgs{grid-template-columns:1fr 1fr}}',
+      '.sp-msgs{display:grid;gap:.6rem}',
+      '.sp-mtbl{border-collapse:collapse;width:100%;min-width:640px}.sp-mtbl th,main .sp-mtbl thead th,#app-shell-root .sp-mtbl thead th{background:#1e3a8a!important;color:#fff!important;font-size:.74rem!important;text-transform:none;letter-spacing:0;text-align:left;padding:.35rem .45rem;border:1px solid #1e3a8a;white-space:nowrap}',
+      '.sp-mtbl td{border:1px solid #cbd5e1;padding:.3rem .45rem;font-size:.8rem;vertical-align:middle}.sp-mtbl tbody tr:nth-child(even) td{background:#f8fafc}.dark .sp-mtbl td{border-color:#334155}.dark .sp-mtbl tbody tr:nth-child(even) td{background:#1e293b}',
+      '.sp-mtbl td.sp-blank{min-width:5rem;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(148,163,184,.12) 6px 7px)}.sp-mtbl td:last-child,.sp-mtbl th:last-child,#app-shell-root .sp-mtbl thead th:last-child,main .sp-mtbl thead th:last-child{border:0;background:none!important}',
+      '.sp-seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:.5rem;overflow:hidden}.sp-seg button{border:0;background:#fff;padding:.25rem .6rem;font-size:.75rem;font-weight:600;cursor:pointer;color:#334155}',
+      '.sp-seg button.on{background:#1e3a8a;color:#fff}.dark .sp-seg button{background:#1e293b;color:#e2e8f0}.dark .sp-seg button.on{background:#3b82f6}',
       '.sp-best{color:#15803d;font-weight:700}',
       '.sp-acts{min-width:11rem}.sp-acts>*{margin:.12rem 0}',
       '#sp-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483600;background:#0f172a;color:#fff;padding:.6rem 1rem;border-radius:.6rem;font:500 .85rem system-ui,sans-serif;transition:opacity .3s;opacity:0;pointer-events:none}',
@@ -117,33 +122,129 @@
     return box;
   }
 
-  /** One supplier's ready message: editable text + note, Copy / WhatsApp / E-mail send exactly that. */
+  /** One supplier's ready message — v11.78: shown as a table (item code, description, brand, qty + blank
+   *  price / discount / delivery columns for the supplier). Copy puts a real table on the clipboard
+   *  (paste into Outlook / Gmail), WhatsApp gets the same rows as text, Excel downloads the table.
+   *  "Plain text" switches back to the old editable text. */
   function messageCard(r, requestNo) {
+    var tbl = r.table || null;
     var ta = el('textarea', { class: 'sp-in', rows: 9, 'data-sp-msg': r.vendor.name, 'aria-label': 'Message to ' + r.vendor.name }, [r.message]);
     var note = el('textarea', { class: 'sp-in', rows: 2, 'data-sp-note': r.vendor.name, placeholder: 'Note for ' + r.vendor.name + ' (optional) — e.g. urgent, need test certificate…' });
     var phone = String(r.vendor.phone || '').replace(/\D/g, ''); if (phone.length === 10) phone = '91' + phone;
+    var mode = tbl ? 'table' : 'text';
+    var intro = tbl ? el('textarea', { class: 'sp-in', rows: 4, 'data-sp-intro': r.vendor.name, 'aria-label': 'Opening lines' }, [tbl.intro]) : null;
+    var closing = tbl ? el('input', { class: 'sp-in', 'data-sp-closing': r.vendor.name, value: tbl.closing || 'Thank you.', 'aria-label': 'Closing line', style: 'width:100%' }) : null;
+    var rows = tbl ? tbl.rows.map(function (x) { return { itemCode: x.itemCode, productName: x.productName, brand: x.brand, qty: x.quantity == null ? '' : String(x.quantity), unit: x.unit || 'Nos' }; }) : [];
+    var COLS = ['S.No', 'Item code', 'Description', 'Brand', 'Qty', 'Unit', 'Your price (₹)', 'Discount %', 'Delivery'];
+    var body = el('tbody');
+    function drawRows() {
+      body.innerHTML = '';
+      rows.forEach(function (x, i) {
+        var q = el('input', { class: 'sp-in', 'data-sp-qty': i, value: x.qty, style: 'width:4.5rem', 'aria-label': 'Qty for ' + (x.itemCode || x.productName) });
+        q.addEventListener('input', function () { x.qty = q.value; links(); });
+        body.appendChild(el('tr', { 'data-sp-row': i }, [el('td', { text: String(i + 1) }), el('td', { style: 'font-weight:600', text: x.itemCode || '—' }), el('td', { text: x.productName }), el('td', { text: x.brand || '' }),
+          el('td', {}, [q]), el('td', { text: x.unit }), el('td', { class: 'sp-blank' }), el('td', { class: 'sp-blank' }), el('td', { class: 'sp-blank' }),
+          el('td', {}, [rows.length > 1 ? el('button', { type: 'button', class: 'sp-btn red', 'data-sp-rm': i, title: 'Leave this item out', text: '×', style: 'padding:.1rem .45rem', onclick: function () { rows.splice(i, 1); drawRows(); links(); } }) : null])]));
+      });
+      count.textContent = rows.length + ' item' + (rows.length === 1 ? '' : 's') + ' · you can edit the text';
+    }
+    function noteTxt() { return note.value.trim(); }
+    function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function fmtQ(x) { var n = String(x.qty || '').trim(); return n ? n + ' ' + x.unit : ''; }
+    /** plain text (WhatsApp, mail fallback) */
     function text() {
-      var t = ta.value.replace(/\s+$/, ''), n = note.value.trim();
-      if (!n) return t;
-      var m = /\n\s*Thank you\.?\s*$/i.exec(t);
-      return m ? t.slice(0, m.index) + '\n\nNote: ' + n + t.slice(m.index) : t + '\n\nNote: ' + n;
+      if (mode === 'text') {
+        var t = ta.value.replace(/\s+$/, ''), n = noteTxt();
+        if (!n) return t;
+        var m = /\n\s*Thank you\.?\s*$/i.exec(t);
+        return m ? t.slice(0, m.index) + '\n\nNote: ' + n + t.slice(m.index) : t + '\n\nNote: ' + n;
+      }
+      var out = [intro.value.replace(/\s+$/, ''), '', 'S.No | Item code | Description | Brand | Qty'];
+      rows.forEach(function (x, i) { out.push((i + 1) + ' | ' + (x.itemCode || '-') + ' | ' + x.productName + ' | ' + (x.brand || '-') + ' | ' + (fmtQ(x) || '-')); });
+      out.push('', 'Please give your price, discount % and delivery for each item.');
+      if (noteTxt()) out.push('', 'Note: ' + noteTxt());
+      if (closing.value.trim()) out.push('', closing.value.trim());
+      return out.join('\n');
+    }
+    /** the message as HTML with a bordered table — what Outlook / Gmail paste as a real table */
+    function html() {
+      var td = 'border:1px solid #94a3b8;padding:6px 8px;font-size:13px;vertical-align:top';
+      var th = td + ';background:#1e3a8a;color:#ffffff;font-weight:bold;text-align:left';
+      var h = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111">' + esc(intro.value.replace(/\s+$/, '')).replace(/\n/g, '<br>') + '<br><br>' +
+        '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:1px solid #94a3b8"><thead><tr>' + COLS.map(function (c) { return '<th style="' + th + '">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+      rows.forEach(function (x, i) {
+        h += '<tr' + (i % 2 ? ' style="background:#f1f5f9"' : '') + '><td style="' + td + ';text-align:center">' + (i + 1) + '</td><td style="' + td + ';font-weight:bold">' + esc(x.itemCode || '—') + '</td><td style="' + td + '">' + esc(x.productName) +
+          '</td><td style="' + td + '">' + esc(x.brand) + '</td><td style="' + td + ';text-align:right">' + esc(String(x.qty || '').trim()) + '</td><td style="' + td + '">' + esc(x.unit) + '</td><td style="' + td + ';min-width:80px"></td><td style="' + td + ';min-width:60px"></td><td style="' + td + ';min-width:80px"></td></tr>';
+      });
+      h += '</tbody></table><br>';
+      if (noteTxt()) h += '<b>Note:</b> ' + esc(noteTxt()) + '<br><br>';
+      if (closing.value.trim()) h += esc(closing.value.trim());
+      return h + '</div>';
+    }
+    function copyRich(cb) {
+      var t = text();
+      if (mode === 'table' && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        var hx = html();
+        navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([hx], { type: 'text/html' }), 'text/plain': new Blob([t], { type: 'text/plain' }) })]).then(function () { cb(true); }, function () { cb(legacyCopy(hx)); });
+      } else if (mode === 'table') cb(legacyCopy(html()));
+      else { try { navigator.clipboard.writeText(t).then(function () { cb(true); }, function () { ta.select(); cb(document.execCommand('copy')); }); } catch (e) { ta.select(); cb(document.execCommand('copy')); } }
+    }
+    function legacyCopy(hx) {   // select a hidden copy of the table and copy it — still pastes as a table
+      var box = el('div', { contenteditable: 'true', style: 'position:fixed;left:-9999px;top:0' }); box.innerHTML = hx; document.body.appendChild(box);
+      var rg = document.createRange(); rg.selectNodeContents(box); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+      sel.removeAllRanges(); box.remove(); return ok;
     }
     var wa = el('a', { class: 'sp-btn grn', target: '_blank', rel: 'noopener', 'data-sp-wa': r.vendor.name, text: 'WhatsApp' + (phone ? '' : ' (choose contact)') });
+    var subject = 'Price request' + (requestNo ? ' ' + requestNo : '') + (r.customer ? ' — ' + r.customer : '');
     var mail = el('a', { class: 'sp-btn', 'data-sp-mail': r.vendor.name, text: '✉ E-mail' });
+    mail.addEventListener('click', function () {
+      if (mode !== 'table') return;
+      copyRich(function (ok) { toast(ok ? 'Mail opened. For the table: in the mail press Ctrl+A, then Ctrl+V — the table is copied' : 'Mail opened with the message as text'); });
+    });
     function links() {
       var t = text();
       wa.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(t);
-      mail.href = 'mailto:' + (r.vendor.email || '') + '?subject=' + encodeURIComponent('Price request' + (requestNo ? ' ' + requestNo : '') + (r.customer ? ' — ' + r.customer : '')) + '&body=' + encodeURIComponent(t);
+      mail.href = 'mailto:' + (r.vendor.email || '') + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(t);
     }
-    ta.addEventListener('input', links); note.addEventListener('input', links); links();
-    return el('div', { class: 'sp-box', 'data-sp-card': r.vendor.name }, [
-      el('div', { style: 'display:flex;justify-content:space-between;gap:.5rem;align-items:baseline;margin-bottom:.35rem' }, [
-        el('h4', { text: '✉ ' + r.vendor.name }), el('span', { class: 'sp-meta', text: r.count + ' item' + (r.count === 1 ? '' : 's') + ' · you can edit the text' })]),
-      ta, el('div', { class: 'sp-meta', style: 'margin:.35rem 0 .2rem', text: 'Note' }), note,
-      el('div', { style: 'display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.45rem' }, [
-        el('button', { class: 'sp-btn', type: 'button', 'data-sp-copy': r.vendor.name, text: '⧉ Copy', onclick: function () { var t = text(); try { navigator.clipboard.writeText(t); } catch (e) { ta.select(); document.execCommand('copy'); } toast('Message for ' + r.vendor.name + ' copied'); } }),
-        wa, mail])
+    var count = el('span', { class: 'sp-meta' });
+    var tableWrap = tbl ? el('div', { 'data-sp-table': r.vendor.name }, [
+      el('div', { class: 'sp-meta', style: 'margin:.1rem 0 .2rem', text: 'Opening' }), intro,
+      el('div', { class: 'sp-scroll', style: 'margin:.5rem 0' }, [el('table', { class: 'sp-mtbl', 'data-sp-mtbl': r.vendor.name }, [el('thead', {}, [el('tr', {}, COLS.concat(['']).map(function (c) { return el('th', { text: c }); }))]), body])]),
+      el('div', { class: 'sp-meta', style: 'margin:.1rem 0 .2rem', text: 'Closing' }), closing]) : null;
+    var textWrap = el('div', { 'data-sp-textview': r.vendor.name }, [ta]);
+    var modeBtns = tbl ? el('div', { class: 'sp-seg', role: 'group', 'aria-label': 'Message layout' }, [['table', '▦ Table'], ['text', '✎ Plain text']].map(function (m) {
+      return el('button', { type: 'button', 'data-sp-mode': m[0], class: mode === m[0] ? 'on' : '', text: m[1], onclick: function () { setMode(m[0]); } });
+    })) : null;
+    function setMode(m) {
+      mode = m;
+      if (tableWrap) tableWrap.style.display = m === 'table' ? '' : 'none';
+      textWrap.style.display = m === 'text' ? '' : 'none';
+      if (modeBtns) Array.prototype.forEach.call(modeBtns.children, function (b) { b.classList.toggle('on', b.getAttribute('data-sp-mode') === m); });
+      copyBtn.textContent = m === 'table' ? '⧉ Copy as table' : '⧉ Copy';
+      xls.style.display = m === 'table' ? '' : 'none';
+      links();
+    }
+    var copyBtn = el('button', { class: 'sp-btn', type: 'button', 'data-sp-copy': r.vendor.name, text: '⧉ Copy', onclick: function () {
+      copyRich(function (ok) { toast(ok ? (mode === 'table' ? 'Table copied — paste it into the mail (Ctrl+V)' : 'Message for ' + r.vendor.name + ' copied') : 'Could not copy — select the text and copy it', !ok); });
+    } });
+    var xls = el('button', { class: 'sp-btn', type: 'button', 'data-sp-xls': r.vendor.name, text: '⬇ Excel', title: 'Download the table to attach to the mail', onclick: function () {
+      var doc = '<html><head><meta charset="utf-8"></head><body>' + html() + '</body></html>';
+      var u = URL.createObjectURL(new Blob(['\ufeff' + doc], { type: 'application/vnd.ms-excel' })), a = document.createElement('a');
+      a.href = u; a.download = ('Price request ' + (requestNo || '') + ' ' + r.vendor.name).replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.xls';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 2000);
+    } });
+    ta.addEventListener('input', links); note.addEventListener('input', links);
+    if (intro) { intro.addEventListener('input', links); closing.addEventListener('input', links); }
+    var card = el('div', { class: 'sp-box', 'data-sp-card': r.vendor.name }, [
+      el('div', { style: 'display:flex;justify-content:space-between;gap:.5rem;align-items:center;margin-bottom:.35rem;flex-wrap:wrap' }, [
+        el('h4', { text: '✉ ' + r.vendor.name }), el('div', { style: 'display:flex;gap:.5rem;align-items:center;flex-wrap:wrap' }, [modeBtns, count])]),
+      tableWrap, textWrap, el('div', { class: 'sp-meta', style: 'margin:.35rem 0 .2rem', text: 'Note' }), note,
+      el('div', { style: 'display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.45rem' }, [copyBtn, wa, mail, xls])
     ]);
+    if (tbl) drawRows(); else count.textContent = r.count + ' item' + (r.count === 1 ? '' : 's') + ' · you can edit the text';
+    setMode(mode);
+    return card;
   }
 
   /**
@@ -220,7 +321,7 @@
           api('POST', '/price-requests/batch/' + encodeURIComponent(bid) + '/supplier', g.v.vendorId ? { vendorId: g.v.vendorId, itemIds: g.ids } : { vendorName: g.v.vendorName, itemIds: g.ids })
             .then(function (j) {
               d.quotes = j.data.quotes; drawQuotes();
-              msgs.appendChild(messageCard({ vendor: j.data.vendor, message: j.data.message, customer: j.data.customer, count: g.ids.length }, requestNo));
+              msgs.appendChild(messageCard({ vendor: j.data.vendor, message: j.data.message, table: j.data.table, customer: j.data.customer, count: g.ids.length }, requestNo));
             }).catch(function (e) { toast(g.v.vendorName + ': ' + e.message, true); })
             .then(function () { next(i + 1); });
         })(0);
