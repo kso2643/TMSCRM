@@ -1,3 +1,15 @@
+# Update — 18 Dec (fourth): Price requests show the price and lead time
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once.
+
+- Every price request table now has two more columns, **Price** and **Lead time**, next to "Asked":
+  - **Price:** the approved price in green. With a discount it also shows "− 5% = ₹1,520 net". A price waiting for approval shows grey as "proposed". Rejected items show "—".
+  - **Lead time:** ⏱ the answer's lead time. If none was given, the column shows the supplier's lead time, or the one the engineer asked for, labelled so you can tell.
+- **When approving without typing a lead time,** the supplier's lead time (or the one asked for) is now saved with the answer. The engineer always gets a lead time.
+- **Older answers** that were approved without a lead time now show the supplier's lead time too.
+
+---
+
 # Update — 18 Dec (third): Quotation mails remember your text and CC, logo under the regards
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Two new small files: `api/assets/mail-logo-tms.png` and `api/assets/mail-logo-apj.png` (the logos for the mail).

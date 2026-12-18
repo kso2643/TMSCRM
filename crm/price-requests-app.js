@@ -774,9 +774,29 @@
       var drafts = state.drafts[b.id] || (state.drafts[b.id] = {});
       var editing = state.editing || (state.editing = {});
       var answering = canRespond && (b.counts.PENDING > 0 || b.items.some(function (x) { return editing[x.id]; }));
+      // v11.81: the answer's price and lead time as their own columns
+      function priceCell(it) {
+        if (it.status === 'APPROVED' && it.approvedPrice != null) {
+          var net = it.approvedDiscount ? it.approvedPrice * (1 - it.approvedDiscount / 100) : null;
+          return el('td', { class: 'r', 'data-pr-price': it.id }, [el('div', { style: 'font-weight:700;color:#15803d', text: money(it.approvedPrice) }),
+            it.approvedDiscount ? el('div', { class: 'pr-meta', text: '− ' + it.approvedDiscount + '% = ' + money(Math.round(net * 100) / 100) + ' net' }) : null]);
+        }
+        if (it.status === 'PENDING' && it.proposal && it.proposal.price != null)
+          return el('td', { class: 'r', 'data-pr-price': it.id }, [el('div', { style: 'font-weight:600;color:#64748b', text: money(it.proposal.price) }), el('div', { class: 'pr-meta', text: 'proposed' })]);
+        return el('td', { class: 'r', 'data-pr-price': it.id, text: '—' });
+      }
+      function leadCell(it) {
+        var v = '', from = '';
+        if (it.status === 'APPROVED' && it.approvedLeadTime) v = it.approvedLeadTime;
+        else if (it.proposal && it.proposal.leadTime) { v = it.proposal.leadTime; from = 'proposed'; }
+        else if (it.supplierLeadTime) { v = it.supplierLeadTime; from = 'supplier'; }
+        else if (it.leadTime) { v = it.leadTime; from = 'asked'; }
+        if (it.status === 'REJECTED' && from !== 'asked') { v = ''; from = ''; }
+        return el('td', { class: 'r', 'data-pr-lead': it.id }, v ? [el('div', { style: 'font-weight:600', text: '⏱ ' + v }), from ? el('div', { class: 'pr-meta', text: from }) : null] : ['—']);
+      }
       var tbl = el('table', { class: 'pr-tbl' });
-      tbl.appendChild(el('thead', {}, [el('tr', {}, ['#', 'Product', 'Category · Brand', 'Type', 'Qty', 'Monthly vol.', 'List', 'Existing', 'Asked', 'Priority', 'Answer'].map(function (h, i) {
-        return el('th', { class: i >= 4 && i <= 8 ? 'r' : null, text: h });
+      tbl.appendChild(el('thead', {}, [el('tr', {}, ['#', 'Product', 'Category · Brand', 'Type', 'Qty', 'Monthly vol.', 'List', 'Existing', 'Asked', 'Price', 'Lead time', 'Priority', 'Answer'].map(function (h, i) {
+        return el('th', { class: i >= 4 && i <= 9 ? 'r' : null, text: h });
       }))]));
       var tb = el('tbody');
       b.items.forEach(function (it, i) {
@@ -909,6 +929,7 @@
           el('td', { class: 'r', text: money(it.listPrice) }),
           el('td', { class: 'r', 'data-existing': it.id, text: money(it.existingPrice) }),
           el('td', { class: 'r', text: money(it.requestedPrice) }),
+          priceCell(it), leadCell(it),
           el('td', {}, [prioBadge(it.priority),
             it.discount != null || it.leadTime ? el('div', { class: 'pr-meta', text: [it.discount != null ? 'asked ' + it.discount + '%' : '', it.leadTime || '', it.expectedDelivery ? 'by ' + dmyDate(it.expectedDelivery) : ''].filter(Boolean).join(' · ') }) : null]),
           ansCell

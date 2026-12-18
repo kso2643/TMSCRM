@@ -216,7 +216,8 @@ $tail",
             'approvedDiscount' => isset($r['approvedDiscount']) ? self::money($r['approvedDiscount']) : null,
             'leadTime'       => $r['leadTime'] ?? null,
             'expectedDelivery' => $r['expectedDelivery'] ?? null,
-            'approvedLeadTime' => $r['approvedLeadTime'] ?? null,
+            // v11.81: approved without a lead time (older answers) → the supplier's, else the one asked for
+            'approvedLeadTime' => ($r['approvedLeadTime'] ?? null) ?: (($r['status'] ?? '') === 'APPROVED' ? (($r['supplierLeadTime'] ?? null) ?: ($r['leadTime'] ?? null)) : null),
             'revisionCount'  => (int) ($r['revisionCount'] ?? 0),
             'history'        => !empty($r['history']) ? (json_decode($r['history'], true) ?: []) : [],
             'originalItemCode' => $r['originalItemCode'] ?? null,
@@ -681,7 +682,8 @@ $tail",
                 $d = str_replace('%', '', (string) ($e['approvedDiscount'] ?? ''));
                 if ($d !== '') { if (!is_numeric($d) || (float) $d < 0 || (float) $d > 100) { $errs[] = $item['productName'] . ': discount must be 0–100 %'; continue; } $disc = round((float) $d, 2); }
             } elseif (!$note) { $errs[] = $item['productName'] . ': give a reason for rejecting'; continue; }
-            $lt = trim((string) ($e['approvedLeadTime'] ?? '')) ?: ($status === 'APPROVED' ? ($item['leadTime'] ?? null) : null);
+            // v11.81: no lead time typed → the supplier's lead time, else the one the engineer asked for
+            $lt = trim((string) ($e['approvedLeadTime'] ?? '')) ?: ($status === 'APPROVED' ? (trim((string) ($e['supplierLeadTime'] ?? '')) ?: (($item['supplierLeadTime'] ?? null) ?: ($item['leadTime'] ?? null))) : null);
             if ($lt !== null && is_numeric($lt)) $lt .= ' days';
             // Admin corrects a wrong product code (and name, if the code is in the product list).
             $fix = null;
