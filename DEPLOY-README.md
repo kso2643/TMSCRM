@@ -1,3 +1,24 @@
+# Update — 18 Dec (third): Quotation mails remember your text and CC, logo under the regards
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Two new small files: `api/assets/mail-logo-tms.png` and `api/assets/mail-logo-apj.png` (the logos for the mail).
+
+## 1. Change the text and CC once — every next mail has them (TMS and APJ separately)
+- In the quotation **✉ E-mail** window (Managers, Admins and the Super Admin):
+  - **💾 Remember CC for TMS (or APJ) quotation mails** — the CC addresses come in by themselves in every next mail of that company. They show as "always CC: …".
+  - **💾 Save text & CC for every TMS (or APJ) quotation mail** — saves your changed text, subject and CC together.
+- This customer's name, Kind Attn, quotation no. / subject, date, total and your regards are turned back into blanks automatically. Every other quotation gets its own details with your new text.
+- TMS and APJ, and Quotation / Confirmation mails, each keep their own text and CC.
+- Under the CC box, **"Used before"** shows the CC addresses used earlier. Click one to add it.
+- Your own e-mail is still added to CC as before.
+
+## 2. Company logo under the regards
+- An **APJ** quotation mail gets the **APJ logo** under "Thanks & Regards …"; a **TMS** one gets the **TMS logo**. It is inside the mail itself, not an attachment.
+- **📧 Open in Outlook (laptop app):** the logo is in the mail automatically.
+- **Gmail / Outlook in the browser:** press **⧉ Copy mail with logo**, then in the mail press Ctrl+A and Ctrl+V. The text comes in with the logo. (A Gmail link cannot carry pictures, so this copy step is needed.)
+- The mail window shows a small preview: "The TMS logo is added under your regards in the mail."
+
+---
+
 # Update — 18 Dec (second): Quote follow-up reminders, Auto PO, reading PO photos and scans
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once.

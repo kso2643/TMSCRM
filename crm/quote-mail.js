@@ -50,6 +50,9 @@
     st.textContent = [
       '#qm-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f766e;color:#fff;padding:10px 18px;border-radius:10px;font:600 14px system-ui;z-index:2147483600;opacity:0;transition:opacity .3s;max-width:90vw}',
       '#qm-toast.bad{background:#b91c1c}',
+      '.qm-ccbar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:-2px 0 8px 78px;font-size:12px}',
+      '.qm-chip{border:1px solid #cbd5e1;background:#f8fafc;color:#1e3a8a;border-radius:999px;padding:2px 9px;font:600 12px system-ui;cursor:pointer}.qm-chip.save{background:#1e3a8a;color:#fff;border-color:#1e3a8a}',
+      '.qm-logo-note{display:flex;align-items:center;gap:4px;font-size:12.5px;color:#475569;margin:6px 0 2px;padding:6px 8px;border:1px dashed #cbd5e1;border-radius:8px;background:#fff}',
       '.qm-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2147483000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px 10px}',
       '.qm-dlg{background:#fff;color:#0f172a;border-radius:14px;width:100%;max-width:820px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font:14px system-ui,sans-serif}',
       '.dark .qm-dlg{background:#0f172a;color:#e2e8f0}',
@@ -91,6 +94,7 @@
     function load(k) {
       return api('GET', '/quote-mail/draft?quotationId=' + encodeURIComponent(qid) + '&kind=' + k).then(function (j) {
         state.cats = j.data.catalogues || []; state.canApprove = j.data.canApprove; state.info = j.data.quotation; state.driver = j.data.driver;
+        state.recentCc = j.data.recentCc || []; state.standardCc = j.data.standardCc || ''; state.logo = !!j.data.logo;
         return j.data.draft;
       });
     }
@@ -116,9 +120,33 @@
       function row(label, input) { dlg.appendChild(el('div', { class: 'qm-row' }, [el('label', { text: label }), input])); return input; }
       F.to = row('To', el('input', { type: 'text', id: 'qm-to', value: d.to || '', placeholder: 'customer@company.com (several: separate with commas)' }));
       F.cc = row('CC', el('input', { type: 'text', id: 'qm-cc', value: d.cc || '', placeholder: 'optional' }));
+      // v11.80: CC addresses used before — click to add; "Remember CC" keeps them for every mail of this company / kind
+      var coName = (Q.company || (M && M.company) || 'TMS'), kindName = kind === 'QUOTATION' ? 'quotation' : 'confirmation';
+      var ccBar = el('div', { class: 'qm-ccbar', id: 'qm-cc-bar' });
+      function ccChips() {
+        ccBar.innerHTML = '';
+        var have = F.cc.value.toLowerCase().split(/[,;\s]+/);
+        var list = (state.recentCc || []).filter(function (e) { return have.indexOf(e.toLowerCase()) === -1; }).slice(0, 12);
+        if (list.length) ccBar.appendChild(el('span', { class: 'sub', text: 'Used before:' }));
+        list.forEach(function (e) {
+          ccBar.appendChild(el('button', { type: 'button', class: 'qm-chip', 'data-qm-cc-add': e, title: 'Add to CC', text: '+ ' + e, onclick: function () {
+            F.cc.value = (F.cc.value.trim() ? F.cc.value.trim().replace(/[,;]\s*$/, '') + ', ' : '') + e; ccChips();
+          } }));
+        });
+        if (state.canApprove) ccBar.appendChild(el('button', { type: 'button', class: 'qm-chip save', 'data-qm-cc-save': '1',
+          title: 'These CC addresses come in by themselves in every ' + coName + ' ' + kindName + ' mail', text: '💾 Remember CC for ' + coName + ' ' + kindName + ' mails', onclick: function () {
+            api('PUT', '/quote-mail/templates', { company: coName, kind: kind, cc: F.cc.value, ccOnly: 1 }).then(function (j) { toast(j.message); state.standardCc = F.cc.value; }).catch(function (e) { toast(e.message, true); });
+          } }));
+        if (state.standardCc) ccBar.appendChild(el('span', { class: 'sub', 'data-qm-std-cc': '1', text: '· always CC: ' + state.standardCc }));
+      }
+      F.cc.addEventListener('input', ccChips);
+      dlg.appendChild(ccBar); ccChips();
       F.subject = row('Subject', el('input', { type: 'text', id: 'qm-subject', value: d.subject || '' }));
       F.body = el('textarea', { id: 'qm-body' }); F.body.value = d.body || '';
       dlg.appendChild(F.body);
+      if (state.logo) dlg.appendChild(el('div', { class: 'qm-logo-note', id: 'qm-logo-note' }, [
+        el('img', { src: '/brand/' + coName.toLowerCase() + '-logo.png', alt: coName + ' logo', style: 'height:34px;width:auto;vertical-align:middle;margin-right:8px' }),
+        'The ' + coName + ' logo is added under your regards in the mail.']));
       // attachments
       var att = el('div', { class: 'qm-att' });
       F.pdf = el('input', { type: 'checkbox', id: 'qm-pdf' }); F.pdf.checked = d.attachPdf !== false;
@@ -148,7 +176,7 @@
         : 'It goes to a Manager / Admin / Super Admin for approval. Once approved you get an alert, open it here and it opens in Gmail / Outlook to send.' }));
       var btns = el('div', { class: 'qm-btns' });
       btns.appendChild(el('button', { type: 'button', class: 'qm-btn', text: 'Cancel', onclick: function () { modal.remove(); } }));
-      if (state.canApprove && !M) btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-save-tpl': '1', title: 'Use this subject and text as the standard wording for every ' + (Q.company || '') + ' ' + (kind === 'QUOTATION' ? 'quotation' : 'confirmation') + ' mail', text: '☆ Save as standard wording', onclick: saveTpl }));
+      if (state.canApprove && !M) btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-save-tpl': '1', title: 'Use this subject and text as the standard wording for every ' + (Q.company || '') + ' ' + (kind === 'QUOTATION' ? 'quotation' : 'confirmation') + ' mail', text: '💾 Save text & CC for every ' + (Q.company || '') + ' ' + (kind === 'QUOTATION' ? 'quotation' : 'confirmation') + ' mail', onclick: saveTpl }));
       if (M && state.canApprove && M.status !== 'SENT') {
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn no', 'data-qm-reject': '1', text: '✖ Send back…', onclick: reject }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn ok', 'data-qm-approve': '1', text: '✔ Approve', onclick: function (e) { submit(e.target, 'approve'); } }));
@@ -195,8 +223,8 @@
     }
     function saveTpl() {
       var co = (state.info && state.info.company) || 'TMS';
-      if (!confirm('Use this subject and text as the standard ' + co + ' ' + (kind === 'QUOTATION' ? 'quotation' : 'confirmation') + ' mail?\n\nTip: the customer name / number etc. in it will be the same for every mail — better to use the placeholders like {attn}, {quotationNo}, {total}.')) return;
-      api('PUT', '/quote-mail/templates', { company: co, kind: kind, subject: F.subject.value, body: F.body.value }).then(function (j) { toast(j.message); }).catch(function (e) { toast(e.message, true); });
+      if (!confirm('Use this subject, text and CC for every ' + co + ' ' + (kind === 'QUOTATION' ? 'quotation' : 'confirmation') + ' mail?\n\nThis customer’s name, Kind Attn, quotation no. / subject and your regards are filled in fresh for each quotation.')) return;
+      api('PUT', '/quote-mail/templates', { company: co, kind: kind, subject: F.subject.value, body: F.body.value, cc: F.cc.value, quotationId: qid }).then(function (j) { toast(j.message); }).catch(function (e) { toast(e.message, true); });
     }
     if (M) load(M.kind).then(function () { draw({ to: M.toEmails, cc: M.ccEmails || '', subject: M.subject, body: M.body, attachPdf: M.attachPdf }); }).catch(function (e) { toast(e.message, true); modal.remove(); });
     else load(kind).then(draw).catch(function (e) { toast(e.message, true); modal.remove(); });
@@ -264,6 +292,9 @@
               .then(function (bl) { var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = String(M.quotationNumber || 'quotation').replace(/[^A-Za-z0-9._-]+/g, '-') + '-mail.eml'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 30000); toast('Downloaded — click the file (bottom / top of the browser): Outlook opens it as a new mail. Change To / CC, edit, press Send. Tip: in Chrome / Edge open the download menu (⋯) → "Always open files of this type" — next time Outlook opens by itself.'); opened(); })
               .catch(function (x) { toast(x.message, true); }).then(function () { b.disabled = false; });
           } }));
+        btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-copy-logo': '1', text: '⧉ Copy mail with logo',
+          title: 'For Gmail / Outlook in the browser: copies the text with the ' + (M.company || '') + ' logo under the regards — in the mail press Ctrl+A, then Ctrl+V',
+          onclick: function () { copyWithLogo(c.body, M.company).then(function (ok) { toast(ok ? 'Copied with the logo — in the mail press Ctrl+A, then Ctrl+V' : 'Could not copy', !ok); }); } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn pri', 'data-qm-gmail': '1', text: 'Open in Gmail',
           onclick: go('https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject) + '&body=' + enc(c.body)) }));
         // Outlook: the installed app takes mailto links; the two web Outlooks need different addresses
@@ -284,6 +315,27 @@
         api('POST', '/quote-mail/' + M.id + '/sent').then(function (k) { toast(k.message); done(); }).catch(function (x) { e.target.disabled = false; toast(x.message, true); });
       } }));
     }).catch(function (e) { info.innerHTML = ''; info.appendChild(el('div', { text: e.message })); btns.appendChild(el('button', { type: 'button', class: 'qm-btn', text: 'Close', onclick: done })); });
+  }
+  // v11.80: the mail text as HTML with the company logo after the regards — pasted into Gmail / Outlook web
+  function mailHtml(text, co) {
+    var esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    var ls = String(text || '').replace(/\r/g, '').split('\n'), at = -1;
+    for (var i = ls.length - 1; i >= 0; i--) if (/^\s*(thanks\s*&\s*regards|regards|best regards|with regards)/i.test(ls[i])) { at = i; for (var j = i + 1; j < ls.length && ls[j].trim(); j++) at = j; break; }
+    var logo = '<img src="' + location.origin + '/brand/' + String(co || 'TMS').toLowerCase() + '-logo.png" alt="' + esc(co || '') + '" height="60" style="height:60px;width:auto;display:block;margin-top:6px;border:0">';
+    var out = ls.map(function (l, k) { return esc(l).replace(/ {2,}/g, function (m) { return new Array(m.length).join('&nbsp;') + ' '; }) + '<br>' + (k === at ? logo : ''); }).join('');
+    if (at === -1) out += logo;
+    return '<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000">' + out + '</div>';
+  }
+  function copyWithLogo(text, co) {
+    var html = mailHtml(text, co);
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)
+      return navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]).then(function () { return true; }, function () { return legacy(); });
+    return Promise.resolve(legacy());
+    function legacy() {
+      var box = el('div', { contenteditable: 'true', style: 'position:fixed;left:-9999px;top:0' }); box.innerHTML = html; document.body.appendChild(box);
+      var r = document.createRange(); r.selectNodeContents(box); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} sel.removeAllRanges(); box.remove(); return ok;
+    }
   }
   window.openQuoteMail = openMail;
 
