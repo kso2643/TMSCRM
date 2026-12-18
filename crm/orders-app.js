@@ -1823,16 +1823,16 @@
 
         if (state.orderType === 'PO') {
           var fileLabel = state.file ? state.file.name : (order && order.poDocument ? order.poDocument.originalName + ' (current)' : 'No file chosen');
-          var fileInput = el('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png', class: 'hidden' });
+          var fileInput = el('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,.webp', class: 'hidden', id: 'ox-po-file' });
           fileInput.addEventListener('change', function () { state.file = fileInput.files[0] || null; render(); if (state.file) readPO(state.file); });
           var poNoI = el('input', { class: INPUT, id: 'ox-po-number', placeholder: 'Customer PO number', value: state.poNumber || '' });
           poNoI.addEventListener('input', function () { state.poNumber = poNoI.value; });
           wrap.appendChild(el('div', {}, [
-            el('span', { class: 'text-xs text-muted', text: 'Purchase order document — a PDF PO is read automatically (items, quantities, prices, total, customer)' }),
+            el('span', { class: 'text-xs text-muted', text: 'Purchase order document — a PDF, photo or scan of the PO is read automatically (items, quantities, prices, total, customer)' }),
             el('div', { class: 'mt-1 flex items-center gap-2' }, [
               el('button', { class: 'btn-secondary', id: 'ox-po-choose', text: 'Choose file', onclick: function () { fileInput.click(); } }),
               el('span', { class: 'text-xs text-muted truncate', text: fileLabel }),
-              state.file && /\.pdf$/i.test(state.file.name) && !state.poReading ? el('button', { class: 'text-xs text-primary font-medium', text: '↻ Read again', onclick: function () { readPO(state.file); } }) : null,
+              state.file && (/\.pdf$/i.test(state.file.name) || (window.POExtract && POExtract.isImage && POExtract.isImage(state.file))) && !state.poReading ? el('button', { class: 'text-xs text-primary font-medium', text: '↻ Read again', onclick: function () { readPO(state.file); } }) : null,
               fileInput
             ]),
             el('div', { class: 'mt-2' }, [poNoI]),
@@ -1893,10 +1893,18 @@
 
       /* Read a PDF purchase order: items, quantities, prices, PO no., total and the customer. */
       function readPO(file) {
-        if (!window.POExtract || !/\.pdf$/i.test(file.name || '')) { state.poInfo = { notPdf: true }; render(); return; }
-        state.poReading = true; state.poInfo = null; render();
-        POExtract.fromFile(file).then(function (r) {
-          if (!r.ok) { state.poReading = false; state.poInfo = { scanned: r.scanned, none: !r.scanned, total: r.total }; render(); return; }
+        // v11.79: PDFs with text are read directly; photos / scans are read with OCR (in the browser)
+        var pic = window.POExtract && POExtract.isImage && POExtract.isImage(file);
+        if (!window.POExtract || (!pic && !/\.pdf$/i.test(file.name || ''))) { state.poInfo = { notPdf: true }; render(); return; }
+        state.poReading = true; state.poInfo = null; state.poPct = null; state.poPic = pic; render();
+        var lastPaint = 0;
+        POExtract.fromFile(file, { onProgress: function (st, p) {
+          if (!/recogni/i.test(st || '')) return;
+          state.poPct = Math.round(p * 100);
+          var b = document.getElementById('ox-po-info'), now = Date.now();
+          if (b && now - lastPaint > 250) { lastPaint = now; b.textContent = '🔎 Reading the text in the ' + (pic ? 'picture' : 'scanned PDF') + '… ' + state.poPct + '%'; }
+        } }).then(function (r) {
+          if (!r.ok) { state.poReading = false; state.poInfo = { scanned: r.scanned, ocr: r.ocr, none: !r.scanned, total: r.total }; render(); return; }
           var codes = r.items.map(function (x) { return x.itemCode; }).filter(Boolean);
           return api('POST', '/orders/po-match', { text: r.text.slice(0, 150000), codes: codes }).catch(function () { return { data: { customer: null, products: {} } }; }).then(function (m) {
             var prods = (m.data && m.data.products) || {}, cust = m.data && m.data.customer;
@@ -1912,19 +1920,20 @@
             if (cust && !state.customerId) { state.customerId = cust.id; state.customerLabel = cust.companyName; custSet = true; }
             var value = r.itemsTotal || r.total;
             if (value && !state.valueTyped) state.orderValue = value;
-            state.poInfo = { count: lines.length, matched: lines.filter(function (l) { return l.productId; }).length, total: r.total, itemsTotal: r.itemsTotal, poNumber: r.poNumber, poDate: r.poDate, customer: cust ? cust.companyName : null, custSet: custSet };
+            state.poInfo = { count: lines.length, matched: lines.filter(function (l) { return l.productId; }).length, total: r.total, itemsTotal: r.itemsTotal, poNumber: r.poNumber, poDate: r.poDate, customer: cust ? cust.companyName : null, custSet: custSet , ocr: !!r.ocr};
             state.poReading = false; render();
           });
         }).catch(function (e) { state.poReading = false; state.poInfo = { error: e.message }; render(); });
       }
       function poBanner() {
         var i = state.poInfo, box = function (cls, kids) { return el('div', { class: 'mt-2 text-xs rounded-lg px-3 py-2 ' + cls, id: 'ox-po-info' }, kids); };
-        if (state.poReading) return box('bg-slate-50 dark:bg-slate-800 text-muted', ['Reading the purchase order…']);
+        if (state.poReading) return box('bg-slate-50 dark:bg-slate-800 text-muted', [state.poPic ? '🔎 Reading the text in the picture… (first time takes a little longer)' + (state.poPct != null ? ' ' + state.poPct + '%' : '') : 'Reading the purchase order…']);
         if (!i) return null;
-        if (i.notPdf) return box('bg-slate-50 dark:bg-slate-800 text-muted', ['Photos / scans are attached as they are — add the items below.']);
-        if (i.scanned) return box('bg-amber-50 text-amber-800', ['This PDF is a scanned picture (no text inside), so it cannot be read — add the items below.']);
+        if (i.notPdf) return box('bg-slate-50 dark:bg-slate-800 text-muted', ['This file is attached as it is — add the items below.']);
+        if (i.scanned) return box('bg-amber-50 text-amber-800', [i.ocr ? 'No readable text was found in this picture — try a clearer, straight photo, or add the items below.' : 'This PDF is a scanned picture (no text inside), so it cannot be read — add the items below.']);
+        if (i.none && i.ocr) return box('bg-amber-50 text-amber-800', ['The text was read, but no item table was found — add the items below.']);
         if (i.none || i.error) return box('bg-amber-50 text-amber-800', [i.error ? 'Could not read the PO: ' + i.error : 'No item table was found in this PO — add the items below.']);
-        var bits = ['✓ Read ' + i.count + ' item' + (i.count === 1 ? '' : 's') + ' from the PO'];
+        var bits = ['✓ Read ' + i.count + ' item' + (i.count === 1 ? '' : 's') + ' from the PO' + (i.ocr ? ' picture (text recognition)' : '')];
         if (i.poNumber) bits.push('PO no. ' + i.poNumber + (i.poDate ? ' · ' + i.poDate : ''));
         if (i.itemsTotal) bits.push('items ₹' + Number(i.itemsTotal).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
         if (i.total && Math.abs(i.total - i.itemsTotal) > 1) bits.push('PO total ₹' + Number(i.total).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' (incl. tax / charges)');

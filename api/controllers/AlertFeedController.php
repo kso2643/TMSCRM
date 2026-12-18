@@ -505,6 +505,44 @@ class AlertFeedController
                 }
             } catch (Throwable $e) { error_log('supply alert: ' . $e->getMessage()); }
         }
+        // v11.79: quote follow-up — "⏰ Remind me" reminders when due (to the engineer and whoever set it)
+        if (class_exists('QuoteFollowController')) {
+            try {
+                new QuoteFollowController();
+                $nowS = now_sql();
+                foreach (self::rows("SELECT r.id, r.remindAt, r.note, r.quotationId, q.quotationNumber, q.totalAmount, COALESCE(c.companyName, q.toName) AS customer
+                        FROM `QuoteReminder` r JOIN `Quotation` q ON q.id=r.quotationId LEFT JOIN `Customer` c ON c.id=q.customerId
+                        WHERE r.doneAt IS NULL AND (r.userId=? OR r.createdById=?) AND r.remindAt>? AND r.remindAt<=? ORDER BY r.remindAt DESC LIMIT $per", [$me, $me, $since, $nowS]) as $r) {
+                    $add('quote-rem-' . $r['id'], 'QUOTE_REMINDER', '⏰ Follow up: ' . ($r['quotationNumber'] ?: 'quotation'),
+                        ($r['customer'] ?: 'Customer') . ($r['totalAmount'] ? ' · ₹' . number_format((float) $r['totalAmount']) : '') . ($r['note'] ? ' — ' . $r['note'] : ' — call / mail the customer about this quote'),
+                        '/md-desk/#track-' . rawurlencode($r['quotationId']), $r['remindAt']);
+                }
+                // every morning (9:30): quotes with no follow-up for N days — engineers their own, admins everyone's
+                if (date('Y-m-d H:i:s') >= $morn && $morn > $since) {
+                    $fd = QuoteFollowController::followDays();
+                    $dl = QuoteFollowController::dueList($fd, is_admin_tier($auth['role']) ? null : $me);
+                    if ($dl) {
+                        $val = array_sum(array_map(fn($x) => (float) $x['totalAmount'], $dl));
+                        $show = array_slice(array_map(fn($x) => ($x['quotationNumber'] ?: '—') . ' ' . ($x['customer'] ?: '') . ' (' . $x['days'] . 'd)', $dl), 0, 3);
+                        $add('quote-follow-' . date('Y-m-d'), 'QUOTE_FOLLOW_DUE', '📞 Quotes to follow up',
+                            count($dl) . ' quote' . (count($dl) === 1 ? '' : 's') . ' with no follow-up for ' . $fd . '+ days' . ($val ? ' (₹' . number_format($val) . ')' : '') . ': ' . implode(', ', $show) . (count($dl) > 3 ? '…' : ''),
+                            '/md-desk/#track', $morn);
+                    }
+                }
+            } catch (Throwable $e) { error_log('quote follow alert: ' . $e->getMessage()); }
+        }
+        // v11.79: every morning — low regular items found for Auto PO (checks first), to Manager / Admin / Accounts
+        if ((is_admin_tier($auth['role']) || $auth['role'] === 'ACCOUNTS') && date('Y-m-d H:i:s') >= $morn && $morn > $since && class_exists('AutoPoController')) {
+            try {
+                $ap = AutoPoController::openCount();
+                if ($ap['n']) {
+                    $add('auto-po-' . date('Y-m-d'), 'AUTO_PO_NEEDED', '🧾 Items to order (Auto PO)',
+                        $ap['n'] . ' item' . ($ap['n'] === 1 ? '' : 's') . ' waiting for a purchase order' . ($ap['auto'] ? ' (' . $ap['auto'] . ' low regular item' . ($ap['auto'] === 1 ? '' : 's') . ' found by itself)' : '') . ': ' .
+                        implode(', ', array_map(fn($x) => ($x['itemCode'] ?: '') . ($x['customerName'] ? ' for ' . $x['customerName'] : ''), $ap['top'])) . ($ap['n'] > 3 ? '…' : '') . ' — tick them and press Raise PO.',
+                        '/vendors/#/auto', $morn);
+                }
+            } catch (Throwable $e) { error_log('auto po alert: ' . $e->getMessage()); }
+        }
         // v11.76: every morning — key customers' regular moving items with stock below the limit (default 50)
         if (is_admin_tier($auth['role']) && date('Y-m-d H:i:s') >= $morn && $morn > $since && class_exists('SupplyController')) {
             try {

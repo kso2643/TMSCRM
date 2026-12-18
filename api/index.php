@@ -101,6 +101,7 @@ require __DIR__ . '/controllers/ChatController.php';
 require __DIR__ . '/controllers/VendorController.php';
 require __DIR__ . '/controllers/RegularItemController.php';
 require __DIR__ . '/controllers/PurchaseOrderController.php';
+require __DIR__ . '/controllers/AutoPoController.php';
 require __DIR__ . '/controllers/MdDeskController.php';
 require __DIR__ . '/controllers/AccountsController.php';
 require __DIR__ . '/controllers/AgeingController.php';
@@ -213,7 +214,7 @@ $c2 = $segs[2] ?? '';
 $c3 = $segs[3] ?? '';
 $c4 = $segs[4] ?? '';
 // v11.73: the stock-confirmation table / columns exist before any page that can add items opens a transaction
-if ($method !== 'GET' && in_array($c0, ['products', 'orders', 'price-requests', 'purchase-orders', 'vendors', 'quotations', 'backup'], true)) { try { stock_guard_schema(); } catch (Throwable $e) {} }
+if ($method !== 'GET' && in_array($c0, ['products', 'orders', 'price-requests', 'purchase-orders', 'vendors', 'quotations', 'backup', 'auto-po'], true)) { try { stock_guard_schema(); } catch (Throwable $e) {} }
 
 // Page access set by the Super Admin: refuse writes the user's level does not allow.
 PageAccess::guard($method, $segs);
@@ -611,9 +612,26 @@ try {
             $method === 'POST'   && $c1 === ''                  => $ctrl->create(),
             $method === 'GET'    && $c1 !== '' && $c2 === 'pdf' => $ctrl->pdf($c1),
             $method === 'GET'    && $c1 !== '' && $c2 === 'xlsx' => $ctrl->xlsx($c1),
+            $method === 'POST'   && $c1 !== '' && $c2 === 'mail' => $ctrl->mail($c1),
             $method === 'GET'    && $c1 !== '' && $c2 === ''    => $ctrl->show($c1),
             $method === 'PUT'    && $c1 !== '' && $c2 === ''    => $ctrl->update($c1),
             $method === 'DELETE' && $c1 !== '' && $c2 === ''    => $ctrl->delete($c1),
+            default => sendError('Route not found', 404),
+        };
+    }
+    elseif ($c0 === 'auto-po') {
+        $ctrl = new AutoPoController();
+        match (true) {
+            $method === 'GET'    && $c1 === ''          => $ctrl->index(),
+            $method === 'POST'   && $c1 === 'scan'      => $ctrl->scanNow(),
+            $method === 'GET'    && $c1 === 'template'  => $ctrl->template(),
+            $method === 'POST'   && $c1 === 'upload'    => $ctrl->upload(),
+            $method === 'POST'   && $c1 === 'raise'     => $ctrl->raise(),
+            $method === 'POST'   && $c1 === 'delete'    => $ctrl->deleteMany(),
+            $method === 'POST'   && $c1 === ''          => $ctrl->create(),
+            $method === 'POST'   && $c1 !== '' && $c2 === 'restore' => $ctrl->restore($c1),
+            $method === 'PUT'    && $c1 !== '' && $c2 === '' => $ctrl->update($c1),
+            $method === 'DELETE' && $c1 !== '' && $c2 === '' => $ctrl->delete($c1),
             default => sendError('Route not found', 404),
         };
     }
@@ -655,6 +673,10 @@ try {
             $method === 'GET'   && $c1 !== '' && $c2 === 'notes'    => $ctrl->notes($c1),
             $method === 'POST'  && $c1 !== '' && $c2 === 'notes'    => $ctrl->addNote($c1),
             $method === 'PATCH' && $c1 !== '' && $c2 === 'status'   => $ctrl->setStatus($c1),
+            $method === 'PUT'   && $c1 === 'settings'              => $ctrl->saveSettings(),
+            $method === 'PATCH' && $c1 === 'reminders' && $c2 !== '' => $ctrl->doneReminder($c2),
+            $method === 'DELETE'&& $c1 === 'reminders' && $c2 !== '' => $ctrl->deleteReminder($c2),
+            $method === 'POST'  && $c1 !== '' && $c2 === 'reminders' => $ctrl->addReminder($c1),
             default => sendError('Route not found', 404),
         };
     }

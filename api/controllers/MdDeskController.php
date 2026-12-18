@@ -139,7 +139,7 @@ $tail"],
         $auth = self::auth();
         new QuoteFollowController();
         $all = is_admin_tier($auth['role']);
-        $days = max(1, min(90, (int) (qp('days') ?: 7)));
+        $days = max(1, min(90, (int) (qp('days') ?: QuoteFollowController::followDays())));
         $today = new DateTime(date('Y-m-d'));
         $ago = function (?string $d) use ($today): ?int { if (!$d) return null; try { return (int) $today->diff(new DateTime(substr($d, 0, 10)))->format('%r%a') * -1; } catch (Throwable $e) { return null; } };
         $where = ['q.supersededById IS NULL']; $p = [];
@@ -191,6 +191,10 @@ $tail"],
                 'desk' => $d ? ['id' => $d['id'], 'deskNo' => $d['deskNo'], 'type' => $d['type'], 'from' => $d['fromName']] : null,
                 'order' => $order ? ['orderNo' => $order['orderNo'], 'orderDate' => $order['orderDate'], 'value' => $order['orderValue'] !== null ? (float) $order['orderValue'] : null] : null];
         }
+        // v11.79: open "⏰ Remind me" reminders per quote
+        $rem = QuoteFollowController::remindersFor(array_values(array_map(fn($r) => $r['id'], array_filter($rows, fn($r) => $r['kind'] === 'QUOTE'))));
+        foreach ($rows as &$rr) $rr['reminders'] = $rem[$rr['id']] ?? [];
+        unset($rr);
         // CEO Desk price / quotation items with no quotation made yet
         $src = strtolower((string) qp('source', ''));
         if (!qp('user') || !$all) foreach ($deskRows as $d) {
@@ -235,6 +239,7 @@ $tail"],
         $decided = $tiles['WON']['n'] + $tiles['CLOSED']['n'];
         $users = $all ? db()->query('SELECT DISTINCT u.id, u.name FROM `Quotation` q JOIN `User` u ON u.id=q.userId ORDER BY u.name')->fetchAll() : [];
         sendSuccess(['rows' => $rows, 'tiles' => $tiles, 'ages' => $ageB, 'people' => $people, 'users' => $users, 'seesAll' => $all, 'days' => $days,
+            'savedDays' => QuoteFollowController::followDays(), 'canSetDays' => in_array($auth['role'], ['SUPER_ADMIN', 'ADMIN'], true),
             'winRate' => $decided ? round(100 * $tiles['WON']['n'] / $decided) : null, 'statuses' => QuoteFollowController::STATUSES]);
     }
 

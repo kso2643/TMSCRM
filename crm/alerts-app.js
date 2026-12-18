@@ -36,7 +36,7 @@
     TASK_ASSIGNED: 'tasks', TASK_COMPLETED: 'tasks',
     TRIAL_REQUESTED: 'trials', TRIAL_DECIDED: 'trials', TRIAL_COMPLETED: 'trials', TRIAL_PDF: 'trials',
     LEAVE_REQUESTED: 'leave', LEAVE_DECIDED: 'leave',
-    PRICE_REQUEST_NEW: 'prices', PRICE_REQUEST_ANSWERED: 'prices', PRICE_REQUEST_REMINDER: 'prices',
+    PRICE_REQUEST_NEW: 'prices', PRICE_REQUEST_ANSWERED: 'prices', PRICE_REQUEST_REMINDER: 'prices', QUOTE_REMINDER: 'prices', QUOTE_FOLLOW_DUE: 'prices', PO_RAISED: 'stock', AUTO_PO_NEEDED: 'stock',
     STOCK_LOW: 'stock', STOCK_CHECK: 'stock', RESTOCK_NEEDED: 'stock', KEY_LOW_STOCK: 'stock', SUPPLY_PENDING: 'stock', CHAT_MESSAGE: 'chat',
     LATE_PUNCH_REQUEST: 'breaks', LATE_PUNCH_DECIDED: 'breaks', PUNCH_REMINDER: 'breaks',
     BREAK_STARTED: 'breaks', STATIONARY: 'breaks', LOCATION_OFF: 'breaks'

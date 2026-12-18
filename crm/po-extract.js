@@ -48,6 +48,13 @@
           var bits = tc.items.filter(function (it) { return it.str && it.str.trim(); }).map(function (it) {
             return { s: it.str, x: it.transform[4], y: it.transform[5], w: it.width || (it.str.length * 4), h: Math.abs(it.transform[3]) || 8 };
           });
+          return all.concat(rowsFromBits(bits, n));
+        });
+      });
+    }, Promise.resolve([]));
+  }
+  /** text pieces { s, x, y (up), w, h } of one page → rows of cells */
+  function rowsFromBits(bits, n) {
           bits.sort(function (a, b) { return b.y - a.y || a.x - b.x; });
           var rows = [];
           bits.forEach(function (b) {
@@ -67,11 +74,98 @@
             r.cells = cells.filter(function (c) { return c.s; });
             r.text = r.cells.map(function (c) { return c.s; }).join(' ');
           });
-          return all.concat(rows);
-        });
+          return rows;
+  }
+
+  // ── v11.79: photos and scanned PDFs — read the words from the picture (Tesseract OCR, in the browser) ──
+  var V = '/vendor/tesseract/', ocrLibP = null, workerP = null;
+  function ocrLib() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (ocrLibP) return ocrLibP;
+    ocrLibP = new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = V + 'tesseract.min.js';
+      s.onload = function () { res(window.Tesseract); };
+      s.onerror = function () { ocrLibP = null; rej(new Error('Could not load the picture reader')); };
+      document.head.appendChild(s);
+    });
+    return ocrLibP;
+  }
+  var progressCb = null;
+  function ocrWorker() {
+    if (workerP) return workerP;
+    workerP = ocrLib().then(function (T) {
+      return T.createWorker('eng', 1, { workerPath: V + 'worker.min.js', corePath: V, langPath: V.replace(/\/$/, ''), gzip: false, workerBlobURL: false,
+        logger: function (m) { if (progressCb && m && typeof m.progress === 'number') progressCb(m.status, m.progress); } });
+    }).catch(function (e) { workerP = null; throw e; });
+    return workerP;
+  }
+  /** an image file / canvas → a canvas no bigger than 2600 px (big phone photos read faster and just as well) */
+  function toCanvas(src) {
+    if (src && src.getContext) return Promise.resolve(src);
+    return new Promise(function (res, rej) {
+      var u = URL.createObjectURL(src), im = new Image();
+      im.onload = function () {
+        var k = Math.min(1, 2600 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c);
+      };
+      im.onerror = function () { URL.revokeObjectURL(u); rej(new Error('This picture could not be opened')); };
+      im.src = u;
+    });
+  }
+  /** Table borders confuse the reader: find long straight dark lines (Otsu threshold) and paint them white.
+   *  The rest of the picture is only turned grey, not changed. */
+  function cleanLines(c) {
+    var g = c.getContext('2d'), W = c.width, H = c.height;
+    var id = g.getImageData(0, 0, W, H), px = id.data, n = W * H, gray = new Uint8Array(n), hist = new Array(256).fill(0), i;
+    for (i = 0; i < n; i++) { var v = (0.3 * px[i * 4] + 0.59 * px[i * 4 + 1] + 0.11 * px[i * 4 + 2]) | 0; gray[i] = v; hist[v]++; }
+    var sum = 0, sumB = 0, wB = 0, best = 0, th = 128;
+    for (i = 0; i < 256; i++) sum += i * hist[i];
+    for (i = 0; i < 256; i++) { wB += hist[i]; if (!wB) continue; var wF = n - wB; if (!wF) break; sumB += i * hist[i];
+      var mB = sumB / wB, mF = (sum - sumB) / wF, bt = wB * wF * (mB - mF) * (mB - mF); if (bt > best) { best = bt; th = i; } }
+    var kill = new Uint8Array(n), L = Math.max(40, Math.round(Math.min(W, H) / 12)), x, y, run, k;
+    for (y = 0; y < H; y++) { run = 0; for (x = 0; x <= W; x++) { if (x < W && gray[y * W + x] <= th) run++; else { if (run >= L) for (k = x - run; k < x; k++) kill[y * W + k] = 1; run = 0; } } }
+    for (x = 0; x < W; x++) { run = 0; for (y = 0; y <= H; y++) { if (y < H && gray[y * W + x] <= th) run++; else { if (run >= L) for (k = y - run; k < y; k++) kill[k * W + x] = 1; run = 0; } } }
+    for (i = 0; i < n; i++) { var o = kill[i] ? 255 : gray[i]; px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = o; }
+    g.putImageData(id, 0, 0);
+    return c;
+  }
+  function wordsOf(data) {
+    if (data.words && data.words.length) return data.words;
+    var out = [];
+    (data.blocks || []).forEach(function (b) { (b.paragraphs || []).forEach(function (p) { (p.lines || []).forEach(function (l) { (l.words || []).forEach(function (w) { out.push(w); }); }); }); });
+    return out;
+  }
+  /** OCR one picture → rows (same shape as a PDF page). Sizes are scaled to PDF-like points. */
+  function ocrRows(canvas, n) {
+    try { cleanLines(canvas); } catch (e) {}
+    return ocrWorker().then(function (w) {
+      return w.setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1' }).then(function () { return w.recognize(canvas, { rotateAuto: true }, { blocks: true, text: true }); });
+    }).then(function (r) {
+      var ws = wordsOf(r.data).filter(function (x) { return x.text && x.text.trim() && !/^[|_\-—=:;.,'"`~]+$/.test(x.text.trim()) && (x.confidence == null || x.confidence > 15); });
+      if (!ws.length) return [];
+      var hs = ws.map(function (x) { return x.bbox.y1 - x.bbox.y0; }).sort(function (a, b) { return a - b; });
+      var k = 9 / Math.max(1, hs[Math.floor(hs.length / 2)]);   // median word height → 9 points
+      var H = canvas.height * k;
+      return rowsFromBits(ws.map(function (x) {
+        return { s: x.text.trim(), x: x.bbox.x0 * k, y: H - (x.bbox.y0 + x.bbox.y1) / 2 * k, w: (x.bbox.x1 - x.bbox.x0) * k, h: (x.bbox.y1 - x.bbox.y0) * k };
+      }), n);
+    });
+  }
+  /** a scanned PDF → each page drawn as a picture (up to 6 pages) → OCR */
+  function ocrPdf(doc) {
+    var pages = []; for (var i = 1; i <= Math.min(doc.numPages, 6); i++) pages.push(i);
+    return pages.reduce(function (p, n) {
+      return p.then(function (all) {
+        return doc.getPage(n).then(function (pg) {
+          var vp = pg.getViewport({ scale: 2.2 }), c = document.createElement('canvas');
+          c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          return pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise.then(function () { return ocrRows(c, n); });
+        }).then(function (rows) { return all.concat(rows); });
       });
     }, Promise.resolve([]));
   }
+  function isImage(file) { return /^image\//.test(file.type || '') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name || ''); }
 
   var H = {
     code: /^(item\s*code|part\s*(no|number|#|code)|material\s*(code|no)|mat\.?\s*code|item\s*(no|#)|product\s*code|cat(alogue)?\.?\s*no|code|sku|drawing\s*no|ref(erence)?\s*no)\.?$/i,
@@ -287,15 +381,31 @@
     return { ok: items.length > 0, scanned: false, text: m.text, items: items, total: m.total, itemsTotal: m.itemsTotal, poNumber: m.poNumber, poDate: m.poDate, layout: hdr ? 'table' : 'rows' };
   }
 
-  function fromFile(file) {
+  /** fromFile(file, { onProgress(status, 0..1) }) — a PDF with text is read directly; a photo or a scanned PDF
+   *  is read with OCR (result.ocr = true — check the lines, a picture is never read perfectly). */
+  function fromFile(file, opts) {
+    opts = opts || {};
+    progressCb = opts.onProgress || null;
+    var done = function (r) { progressCb = null; return r; };
+    if (file && isImage(file)) {
+      return toCanvas(file).then(function (c) { return ocrRows(c, 1); }).then(function (rows) {
+        if (!rows.length) return done({ ok: false, scanned: true, ocr: true, items: [], text: '' });
+        var r = parseRows(rows); r.ocr = true; return done(r);
+      }, function (e) { progressCb = null; throw e; });
+    }
     if (!file || !/\.pdf$/i.test(file.name || '') && file.type !== 'application/pdf') return Promise.resolve({ ok: false, scanned: false, notPdf: true, items: [] });
+    var docRef = null;
     return file.arrayBuffer().then(function (buf) {
       return lib().then(function (pdfjs) { return pdfjs.getDocument({ data: new Uint8Array(buf) }).promise; });
-    }).then(readRows).then(function (rows) {
-      if (!rows.length) return { ok: false, scanned: true, items: [], text: '' };
-      return parseRows(rows);
-    });
+    }).then(function (doc) { docRef = doc; return readRows(doc); }).then(function (rows) {
+      if (rows.length) return done(parseRows(rows));
+      if (opts.ocr === false) return done({ ok: false, scanned: true, items: [], text: '' });
+      return ocrPdf(docRef).then(function (orows) {   // scanned PDF: no text inside → read the pictures
+        if (!orows.length) return done({ ok: false, scanned: true, ocr: true, items: [], text: '' });
+        var r = parseRows(orows); r.ocr = true; r.scannedPdf = true; return done(r);
+      });
+    }).catch(function (e) { progressCb = null; throw e; });
   }
 
-  window.POExtract = { fromFile: fromFile, _parseRows: parseRows, _num: num, _findHeader: findHeader, _columnsFrom: columnsFrom, _readRows: readRows, _lib: lib };
+  window.POExtract = { fromFile: fromFile, isImage: isImage, _ocrRows: ocrRows, _parseRows: parseRows, _num: num, _findHeader: findHeader, _columnsFrom: columnsFrom, _readRows: readRows, _lib: lib };
 })();

@@ -932,7 +932,8 @@
     if (canPrice && /^#prices/.test(location.hash)) setTimeout(function () { showView('prices'); }, 0);
     content.appendChild(root);
     if (location.hash === '#quotes') setTimeout(function () { showView('quotes'); }, 0);
-    if (location.hash === '#track') setTimeout(function () { showView('track'); }, 0);
+    var tm = location.hash.match(/^#track(?:-(.+))?$/);
+    if (tm) { if (tm[1]) tf.focus = decodeURIComponent(tm[1]); setTimeout(function () { showView('track'); }, 0); }
     var th = location.hash.match(/^#tasks(?:-([a-z]+))?$/);
     if (th && !tasksHidden && window.Tasks) {
       if (th[1]) try { localStorage.setItem('crm_tasks_tab', th[1]); } catch (e) {}
@@ -941,7 +942,7 @@
     var origRender = renderList;
     renderList = function () { stSel.value = state.status; origRender(); };
     api('GET', '/md-desk/recipients').then(function (j) { state.users = j.data.users || []; state.allUsers = j.data.allUsers || state.users; state.canGroups = !!j.data.canSendToGroups; renderForm(); }).catch(function () { renderForm(); });
-    load().then(function () { var h = location.hash.slice(1); if (h && h !== 'quotes' && h !== 'track' && !/^tasks/.test(h) && !/^prices/.test(h) && !/^funds/.test(h)) open(decodeURIComponent(h)); });
+    load().then(function () { var h = location.hash.slice(1); if (h && h !== 'quotes' && !/^track/.test(h) && !/^tasks/.test(h) && !/^prices/.test(h) && !/^funds/.test(h)) open(decodeURIComponent(h)); });
     timer = setInterval(function () { if (document.visibilityState === 'visible' && !document.querySelector('.md-modal')) load(); }, 30000);
   }
 
@@ -1059,7 +1060,7 @@
      Each quote: days since it was given, days since the last follow-up (red when over the limit),
      follow-up status (change it here), notes, the CEO Desk item it came from, and an order the
      customer placed after the quote. Age of open quotes, person-wise summary, CSV download. */
-  var tf = { stage: '', user: '', company: '', q: '', from: '', to: '', source: '', days: 7, by: 'list' };
+  var tf = { stage: '', user: '', company: '', q: '', from: '', to: '', source: '', days: 0, by: 'list', focus: '' };
   var STAGE = { WAIT_PRICE: ['Waiting for price', '#b45309'], NOT_QUOTED: ['Priced — no quotation yet', '#c2410c'], OPEN: ['Open (follow-up)', '#1d4ed8'],
                 FOLLOW: ['⚠ Needs follow-up', '#dc2626'], WON: ['PO received', '#15803d'], CLOSED: ['Closed / lost', '#64748b'] };
   function trackingView(host) {
@@ -1076,11 +1077,16 @@
     var toI = el('input', { type: 'date', id: 'md-t-to', title: 'Quote date to', value: tf.to });
     var q = el('input', { type: 'search', id: 'md-t-search', placeholder: 'Quotation no., customer, CEO-… no.', value: tf.q });
     var csv = el('button', { type: 'button', class: 'md-btn sm', id: 'md-t-csv', text: '⬇ CSV' });
-    who.value = tf.user; co.value = tf.company; srcSel.value = tf.source; daysSel.value = String(tf.days); by.value = tf.by;
+    who.value = tf.user; co.value = tf.company; srcSel.value = tf.source; if (tf.days) daysSel.value = String(tf.days); by.value = tf.by;
+    var saveDays = el('button', { type: 'button', class: 'md-btn sm', id: 'md-t-savedays', style: 'display:none', text: '💾 Use for the daily alert' });
+    var ruleLine = el('div', { class: 'md-sub', id: 'md-t-rule', style: 'margin:-.3rem 0 .6rem' });
+    saveDays.onclick = function () {
+      api('PUT', '/quote-follow/settings', { followDays: Number(daysSel.value) }).then(function (r) { toast(r.message); load(); }).catch(function (e) { toast(e.message, 'err'); });
+    };
     var box = el('div', { id: 'md-t-list' });
     host.appendChild(el('div', { class: 'md-card' }, [
       el('p', { class: 'md-sub', style: 'margin:0 0 .6rem', text: 'Follow every quote from the price to the order. Click a tile to see only those quotes.' }),
-      tiles, extra, el('div', { class: 'md-bar' }, [who, co, srcSel, daysSel, by, fromI, toI, q, csv]), box]));
+      tiles, extra, el('div', { class: 'md-bar' }, [who, co, srcSel, daysSel, saveDays, by, fromI, toI, q, csv]), ruleLine, box]));
     var t, last = null;
     who.onchange = function () { tf.user = who.value; load(); };
     co.onchange = function () { tf.company = co.value; load(); };
@@ -1106,7 +1112,7 @@
     }
     function load() {
       clear(box).appendChild(el('div', { class: 'md-empty', text: 'Loading…' }));
-      var qs = ['days=' + tf.days];
+      var qs = tf.days ? ['days=' + tf.days] : [];
       if (tf.user) qs.push('user=' + encodeURIComponent(tf.user));
       if (tf.company) qs.push('company=' + tf.company);
       if (tf.source) qs.push('source=' + tf.source);
@@ -1118,6 +1124,10 @@
     }
     function draw() {
       var d = last; if (!d) return;
+      daysSel.value = String(d.days);
+      if (!daysSel.value) { daysSel.appendChild(el('option', { value: String(d.days), text: 'Follow up every ' + d.days + ' days' })); daysSel.value = String(d.days); }
+      saveDays.style.display = d.canSetDays && d.days !== d.savedDays ? '' : 'none';
+      ruleLine.textContent = '📞 Every morning (9:30) an alert lists quotes with no follow-up for ' + d.savedDays + ' days or more — engineers get their own, admins everyone\u2019s. Use ⏰ Remind for a reminder on a date you choose.';
       if (who.options.length <= 1) d.users.forEach(function (u) { who.appendChild(el('option', { value: u.id, text: u.name })); });
       who.value = tf.user; who.style.display = d.seesAll ? '' : 'none';
       clear(tiles);
@@ -1160,14 +1170,52 @@
           stageCell,
           el('td', { class: 'md-n', 'data-t-age': r.id }, [el('b', { text: (r.age == null ? '—' : r.age + ' d') }), el('div', { class: 'md-sub', text: 'since quote' })]),
           el('td', { 'data-t-touch': r.id }, r.kind === 'QUOTE' ? [el('div', { style: late ? 'color:#dc2626;font-weight:700' : '', text: r.lastTouch ? dmy(r.lastTouch) + ' · ' + r.sinceTouch + ' d ago' : 'No follow-up yet' + (r.sinceTouch != null ? ' · ' + r.sinceTouch + ' d' : '') }),
-              late ? el('div', { class: 'md-sub', style: 'color:#dc2626', text: '⚠ follow up now' }) : null, r.lastNote ? el('div', { class: 'md-sub', style: 'max-width:240px', text: '“' + r.lastNote + '”' }) : null]
+              late ? el('div', { class: 'md-sub', style: 'color:#dc2626', text: '⚠ follow up now' }) : null, r.lastNote ? el('div', { class: 'md-sub', style: 'max-width:240px', text: '“' + r.lastNote + '”' }) : null].concat(remList(r))
             : [el('div', { style: late ? 'color:#dc2626;font-weight:700' : '', text: r.stage === 'WAIT_PRICE' ? 'Waiting ' + r.sinceTouch + ' d for the price' : 'Make the quotation — ' + r.sinceTouch + ' d' })]),
           el('td', { 'data-t-order': r.id }, r.order ? [el('a', { href: '/orders/?q=' + encodeURIComponent(r.order.orderNo || ''), style: 'font-weight:600;color:#15803d', text: '✓ ' + (r.order.orderNo || 'Order') }), el('div', { class: 'md-sub', text: dmy(r.order.orderDate) + (r.order.value ? ' · ' + money(r.order.value) : '') })] : [el('span', { class: 'md-sub', text: '—' })]),
-          el('td', {}, r.kind === 'QUOTE' && QN ? [el('button', { class: 'md-btn sm', type: 'button', 'data-tnotes': r.id, text: '💬 Notes' + (r.noteCount ? ' (' + r.noteCount + ')' : ''), onclick: function () { QN.open(r.id, { onChange: load }); } })]
+          el('td', { style: 'white-space:nowrap' }, r.kind === 'QUOTE' && QN ? [el('button', { class: 'md-btn sm', type: 'button', 'data-tnotes': r.id, text: '💬 Notes' + (r.noteCount ? ' (' + r.noteCount + ')' : ''), onclick: function () { QN.open(r.id, { onChange: load }); } }),
+              el('div', { style: 'margin-top:.25rem' }, [el('button', { class: 'md-btn sm', type: 'button', 'data-tremind': r.id, text: '⏰ Remind', title: 'Get a reminder to follow up this quote on a date', onclick: function () { remindDialog(r); } })])]
             : [el('button', { class: 'md-btn sm', type: 'button', text: 'Open', onclick: function () { open(r.desk.id); } })])
         ]);
       }));
+      if (tf.focus) setTimeout(function () { var fr = document.querySelector('tr[data-track="' + tf.focus + '"]'); tf.focus = ''; if (fr) { fr.scrollIntoView({ block: 'center' }); fr.style.outline = '2px solid #d97706'; } }, 50);
       box.appendChild(el('div', { style: 'overflow-x:auto' }, [el('table', { class: 'md-qtable', id: 'md-t-table' }, [el('thead', {}, [el('tr', {}, ['Quote', 'Customer', 'Engineer / from', 'Value', 'Stage', 'Age', 'Last follow-up', 'Order', ''].map(function (h, i) { return el('th', { class: i === 3 || i === 5 ? 'md-n' : '', text: h }); }))]), tb])]));
+    }
+    // reminders set on a quote: when, note, ✓ done, × remove
+    function remList(r) {
+      return (r.reminders || []).map(function (m) {
+        return el('div', { class: 'md-sub', 'data-trem': m.id, style: 'margin-top:.25rem;padding:.15rem .4rem;border-radius:.4rem;background:' + (m.due ? 'rgba(220,38,38,.1);color:#b91c1c' : 'rgba(180,83,9,.08);color:#92400e') }, [
+          '⏰ ' + dmy(m.remindAt) + ' ' + String(m.remindAt).slice(11, 16) + (m.note ? ' — ' + m.note : '') + (m.userName ? ' · ' + m.userName : ''),
+          el('button', { type: 'button', 'data-trem-done': m.id, title: 'Done', style: 'border:0;background:none;cursor:pointer;color:#15803d;font-weight:700;margin-left:.3rem', text: '✓',
+            onclick: function () { api('PATCH', '/quote-follow/reminders/' + encodeURIComponent(m.id), { done: true }).then(function (x) { toast(x.message); load(); }).catch(function (e) { toast(e.message, 'err'); }); } }),
+          el('button', { type: 'button', 'data-trem-del': m.id, title: 'Remove', style: 'border:0;background:none;cursor:pointer;color:#b91c1c;font-weight:700', text: '×',
+            onclick: function () { api('DELETE', '/quote-follow/reminders/' + encodeURIComponent(m.id)).then(function (x) { toast(x.message); load(); }).catch(function (e) { toast(e.message, 'err'); }); } })]);
+      });
+    }
+    function remindDialog(r) {
+      var bg = el('div', { class: 'md-modal', style: 'position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9000;display:flex;align-items:center;justify-content:center;padding:1rem' });
+      var d0 = new Date(Date.now() + 3 * 86400000), iso = d0.getFullYear() + '-' + ('0' + (d0.getMonth() + 1)).slice(-2) + '-' + ('0' + d0.getDate()).slice(-2);
+      var dI = el('input', { type: 'date', id: 'md-rem-date', value: iso }), tI = el('input', { type: 'time', id: 'md-rem-time', value: '09:30' });
+      var nI = el('input', { type: 'text', id: 'md-rem-note', placeholder: 'e.g. call purchase manager about the price', style: 'width:100%' });
+      var err = el('div', { id: 'md-rem-err', style: 'color:#b91c1c;font-size:.8rem;min-height:1rem' });
+      var quick = el('div', { style: 'display:flex;gap:.3rem;flex-wrap:wrap' }, [['Tomorrow', 1], ['3 days', 3], ['1 week', 7], ['2 weeks', 14]].map(function (x) {
+        return el('button', { type: 'button', class: 'md-btn sm', text: x[0], onclick: function () { var t = new Date(Date.now() + x[1] * 86400000); dI.value = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2); } });
+      }));
+      function close() { bg.remove(); }
+      var save = el('button', { type: 'button', class: 'md-btn pri', id: 'md-rem-save', text: '⏰ Set reminder', onclick: function () {
+        if (!dI.value) { err.textContent = 'Choose the date.'; return; }
+        save.disabled = true;
+        api('POST', '/quote-follow/' + encodeURIComponent(r.id) + '/reminders', { remindAt: dI.value + 'T' + (tI.value || '09:30'), note: nI.value.trim() })
+          .then(function (x) { toast(x.message); close(); load(); }).catch(function (e) { err.textContent = e.message; save.disabled = false; });
+      } });
+      bg.appendChild(el('div', { class: 'md-card', style: 'max-width:420px;width:100%;display:grid;gap:.6rem' }, [
+        el('h3', { style: 'margin:0', text: '⏰ Remind me to follow up' }),
+        el('div', { class: 'md-sub', text: (r.quotationNumber || '') + ' · ' + (r.customer || '') + (r.value ? ' · ' + money(r.value) : '') }),
+        quick, el('div', { style: 'display:flex;gap:.5rem' }, [dI, tI]), nI, err,
+        el('div', { class: 'md-sub', text: 'The alert goes to ' + (r.user.name || 'the engineer') + ' and to you.' }),
+        el('div', { style: 'display:flex;gap:.5rem;justify-content:flex-end' }, [el('button', { type: 'button', class: 'md-btn', text: 'Cancel', onclick: close }), save])]));
+      bg.addEventListener('click', function (e) { if (e.target === bg) close(); });
+      document.body.appendChild(bg); dI.focus();
     }
     function person(d) {
       if (!d.people.length) { box.appendChild(el('div', { class: 'md-empty', text: 'No quotations here.' })); return; }

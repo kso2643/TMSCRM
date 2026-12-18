@@ -369,6 +369,59 @@ $tail"],
         echo $pdf->output(); exit;
     }
 
+    /** The PO's PDF as bytes (same as the download) → [bytes, file name, po]. */
+    public function pdfBytes(string $id): array
+    {
+        $po = $this->load($id);
+        $pdf = (new PurchaseOrderPdf($po, self::profile($po['company'])))->render();
+        $data = $po; unset($data['createdByName']);
+        $pdf->embeddedData = json_encode(['kind' => 'tmscrm-po', 'v' => 1, 'po' => $data], JSON_UNESCAPED_UNICODE);
+        $fn = preg_replace('/[^A-Za-z0-9]+/', '-', $po['poNumber']) . '-' . preg_replace('/[^A-Za-z0-9]+/', '-', $po['vendorName']) . '.pdf';
+        return [$pdf->output(), $fn, $po];
+    }
+
+    /**
+     * POST /api/purchase-orders/:id/mail { to, cc, subject, text } — v11.79: e-mail the PO to the vendor with its PDF
+     * attached and the items as a table in the mail. The PO is marked "Sent to vendor".
+     */
+    public function mail(string $id): void
+    {
+        $auth = $this->guard();
+        $b = request_body();
+        $to = Mailer::list($b['to'] ?? ''); $cc = Mailer::list($b['cc'] ?? '');
+        if (!$to) sendError('Enter the vendor\'s e-mail address.', 400);
+        [$bytes, $fn, $po] = $this->pdfBytes($id);
+        $prof = self::profile($po['company']);
+        $subject = trim((string) ($b['subject'] ?? '')) ?: 'Purchase order ' . $po['poNumber'] . ' — ' . ($prof['name'] ?? $po['company']);
+        $text = trim((string) ($b['text'] ?? '')) ?: "Dear Sir / Madam,\n\nPlease find attached our purchase order " . $po['poNumber'] . ". Kindly confirm the order and the delivery date.\n\nThank you.";
+        $e = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $td = 'border:1px solid #94a3b8;padding:6px 8px;font-size:13px'; $th = $td . ';background:#1e3a8a;color:#fff;text-align:left';
+        $rows = '';
+        foreach ($po['items'] as $i => $it) {
+            $rows .= '<tr><td style="' . $td . '">' . ($i + 1) . '</td><td style="' . $td . ';font-weight:bold">' . $e($it['itemCode']) . '</td><td style="' . $td . '">' . $e($it['description']) . '</td><td style="' . $td . '">' . $e($it['brand'])
+                   . '</td><td style="' . $td . ';text-align:right">' . $e(rtrim(rtrim(number_format((float) $it['quantity'], 2, '.', ''), '0'), '.')) . ' ' . $e($it['unit']) . '</td><td style="' . $td . ';text-align:right">'
+                   . ($it['unitPrice'] !== null ? '₹' . number_format((float) $it['unitPrice'], 2) : '') . '</td><td style="' . $td . ';text-align:right">' . ($it['totalPrice'] !== null ? '₹' . number_format((float) $it['totalPrice'], 2) : '') . '</td></tr>';
+        }
+        $html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111">' . nl2br($e($text)) . '<br><br><b>PO ' . $e($po['poNumber']) . '</b> · ' . $e(date('d M Y', strtotime($po['poDate'])))
+              . ($po['requiredBy'] ? ' · required by ' . $e(date('d M Y', strtotime($po['requiredBy']))) : '') . '<br><br>'
+              . '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse"><tr>' . implode('', array_map(fn($h) => '<th style="' . $th . '">' . $h . '</th>', ['S.No', 'Item code', 'Description', 'Brand', 'Qty', 'Rate', 'Amount'])) . '</tr>' . $rows . '</table>'
+              . '<br>Total: <b>₹' . number_format((float) $po['totalAmount'], 2) . '</b>' . ((float) $po['taxAmount'] ? ' (incl. GST ₹' . number_format((float) $po['taxAmount'], 2) . ')' : '') . '<br><br>'
+              . $e($prof['name'] ?? '') . '<br>' . nl2br($e($prof['address'] ?? '')) . '<br>' . $e($prof['phone'] ?? '') . '</div>';
+        $me = db()->prepare('SELECT name, email FROM `User` WHERE id=?'); $me->execute([$auth['id']]); $u = $me->fetch() ?: [];
+        $from = (string) (env('MAIL_FROM_' . $po['company']) ?: env('SMTP_USER') ?: ($prof['email'] ?? '') ?: ($u['email'] ?? ''));
+        $res = Mailer::send(['from' => $from, 'fromName' => (string) ($prof['name'] ?? $po['company']), 'replyTo' => $u['email'] ?? null, 'to' => $to, 'cc' => $cc,
+                             'subject' => $subject, 'text' => $text . "\n\nPO " . $po['poNumber'] . ' — total ₹' . number_format((float) $po['totalAmount'], 2), 'html' => $html,
+                             'attachments' => [[$fn, 'application/pdf', $bytes]]]);
+        if (!$res['ok']) {
+            log_activity($auth['id'], 'PO_MAIL_FAILED', 'PurchaseOrder', $id, ['error' => $res['error']]);
+            sendError('The e-mail was not sent: ' . $res['error'] . ' — use "Open in mail app" instead.', 502);
+        }
+        db()->prepare("UPDATE `PurchaseOrder` SET status=IF(status='DRAFT','SENT',status), updatedAt=? WHERE id=?")->execute([now_sql(), $id]);
+        if (empty($po['vendorEmail']) && !empty($po['vendorId'])) { try { db()->prepare("UPDATE `Vendor` SET email=? WHERE id=? AND (email IS NULL OR email='')")->execute([$to[0], $po['vendorId']]); } catch (Throwable $e2) {} }
+        log_activity($auth['id'], 'PO_MAILED', 'PurchaseOrder', $id, ['to' => $to, 'driver' => $res['driver']]);
+        sendSuccess(['sent' => true, 'to' => $to, 'driver' => $res['driver']], 'PO ' . $po['poNumber'] . ' e-mailed to ' . implode(', ', $to));
+    }
+
     /** GET /api/purchase-orders/:id/xlsx — the same PO as an Excel sheet (letterhead, vendor, items, totals, terms). */
     public function xlsx(string $id): void
     {

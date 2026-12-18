@@ -1,3 +1,39 @@
+# Update — 18 Dec (second): Quote follow-up reminders, Auto PO, reading PO photos and scans
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once.
+- **New files:** `api/controllers/AutoPoController.php`, `crm/auto-po-app.js`, and the folder `crm/vendor/tesseract/` (the free text reader for photos, about 13 MB; it runs in the browser and needs no outside website).
+- **Database:** two new tables (QuoteReminder, AutoPoLine) are added by themselves.
+- **E-mail from the CRM:** uses the server's mail. If "Send e-mail" says the server cannot send, add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` to `api/.env` (e.g. your Hostinger mailbox), or use **Open in mail app**.
+
+## 1. Quote tracking — follow-up reminder alerts
+- **Every morning (9:30)** a "📞 Quotes to follow up" alert lists quotes with no follow-up for 7 days or more. Engineers get their own quotes; Admins, Managers and the Super Admin get everyone's.
+- **Change the number of days:** Admins choose the days in the Quote tracking tab and press **💾 Use for the daily alert**.
+- **⏰ Remind** on any quote:
+  - Pick a date (Tomorrow / 3 days / 1 week / 2 weeks, or any date) and a time, and add a note.
+  - At that time a "⏰ Follow up" alert goes to the quote's engineer and to you. Clicking the alert opens the quote in Quote tracking.
+  - The reminder shows on the quote: **✓** marks it done, **×** removes it.
+
+## 2. Auto PO (Vendors → 🧾 Auto PO)
+- **Found by itself:** customers' regular items that run low are added to an "items to order" list. These are key customers' regular moving items below the low-stock limit, and regular items short of what the customer usually takes.
+  - Each line shows the customer, why it was added, the stock now and a suggested quantity.
+  - The vendor and price are filled in from the vendor's price list, the last PO, or a vendor of that brand.
+  - The check runs when the page opens (at most every 3 hours), with **🔄 Check low stock now**, and every morning. A 9:30 alert "🧾 Items to order" goes to Managers, Admins and Accounts.
+- **Add your own items:** **＋ Add item** by hand, or **⬇ Template** → fill it in → **⤒ Upload Excel**. You see every row first; rows with problems are skipped.
+- **Edit and delete:** change qty, price, vendor and TMS/APJ right in the row. **✎** edits everything, and **×** (or "Delete ticked") deletes.
+  - An auto-found line that you delete is not suggested again for 30 days. "Deleted (auto)" can put it back.
+- **Raise PO:** tick the items, set GST % and "required by", then press **Raise PO**. You get one purchase order per vendor (and per TMS/APJ), in the usual PO format, with each line showing which customer it is for.
+- **Send it:** **✉ Send e-mail** sends the PO to the vendor with the PDF attached and the items as a table in the mail, and marks the PO "Sent to vendor". You can also use **Open in mail app** (downloads the PDF), **📄 PDF** or **✎ Edit PO**.
+- While a raised PO is not received or cancelled, that item is not suggested again for that customer.
+
+## 3. Orders — PO photo or scan is read and fills the items
+- In a New order with type **Purchase order**, choosing a **photo (JPG / PNG) or a scanned PDF** of the customer's PO now reads the text in the picture. It fills in:
+  - item code, description, qty and price for every line;
+  - the PO number and the customer.
+- The progress shows while it reads (the first time takes a little longer).
+- PDFs with text inside are read as before. Always check the lines: a picture is never read 100% perfectly.
+
+---
+
 # Update — 18 Dec: Screenshot thumbnails, CEO Desk quote tracking, supplier mail as a table, order item search
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No new files and no database changes.

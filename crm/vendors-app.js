@@ -143,6 +143,7 @@
   function route() {
     var h = location.hash.replace(/^#\/?/, '').split('/');
     if (h[0] === 'inward') S.tab = 'inward';
+    else if (h[0] === 'auto') S.tab = 'auto';   // v11.79 Auto PO
     else if (h[0] === 'compare') S.tab = 'compare';
     else if (h[0] === 'po') { S.tab = 'po'; S.po = h[1] ? decodeURIComponent(h[1]) : null; S.poVendor = h[2] ? decodeURIComponent(h[2]) : null; }
     else { S.tab = 'vendors'; S.current = h[0] === 'v' && h[1] ? decodeURIComponent(h[1]) : S.current; }
@@ -156,6 +157,7 @@
     if (S.tab === 'inward') return renderInwards();
     if (S.tab === 'compare') return renderCompare();
     if (S.tab === 'po') return renderPOs();
+    if (S.tab === 'auto') { if (window.AutoPO) window.AutoPO.mount(body); else body.appendChild(el('div', { class: 'vd-card' }, [el('div', { class: 'vd-empty', text: 'Auto PO script not loaded (auto-po-app.js).' })])); return; }
     renderVendors();
   }
 
@@ -658,7 +660,7 @@
     root = el('div', { class: 'vd-wrap' });
     root.appendChild(el('div', { class: 'vd-head' }, [el('div', {}, [el('h1', { text: 'Vendors' }),
       el('p', { text: 'Vendor-wise price lists, stock lists and catalogues · stock inward from suppliers' })])]));
-    root.appendChild(el('div', { class: 'vd-tabs' }, [['vendors', 'Vendors', '#/'], ['po', 'Purchase orders', '#/po'], ['inward', 'Stock inward', '#/inward'], ['compare', 'Compare prices', '#/compare']].map(function (t) {
+    root.appendChild(el('div', { class: 'vd-tabs' }, [['vendors', 'Vendors', '#/'], ['po', 'Purchase orders', '#/po'], ['auto', '🧾 Auto PO', '#/auto'], ['inward', 'Stock inward', '#/inward'], ['compare', 'Compare prices', '#/compare']].map(function (t) {
       return el('button', { class: 'vd-tab', type: 'button', 'data-tab': t[0], text: t[1], onclick: function () { go(t[2]); } });
     })));
     body = el('div', {});

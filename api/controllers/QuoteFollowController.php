@@ -38,7 +38,108 @@ class QuoteFollowController
   `createdAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`), KEY `QuotationNote_q_idx` (`quotationId`, `createdAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"],
+            // v11.79: "⏰ Remind me" — a follow-up reminder for one quotation on a date / time
+            'QuoteReminder' => ['create' => "CREATE TABLE IF NOT EXISTS `QuoteReminder` (
+  `id` VARCHAR(30) NOT NULL, `quotationId` VARCHAR(30) NOT NULL, `userId` VARCHAR(30) NOT NULL, `createdById` VARCHAR(30) NOT NULL,
+  `remindAt` DATETIME NOT NULL, `note` VARCHAR(500) NULL, `doneAt` DATETIME NULL, `createdAt` DATETIME NOT NULL,
+  PRIMARY KEY (`id`), KEY `QuoteReminder_q` (`quotationId`), KEY `QuoteReminder_due` (`remindAt`, `doneAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"],
         ];
+    }
+
+    public const FOLLOW_DAYS_DEFAULT = 7;
+    /** Days without a follow-up after which a quote is flagged and in the morning alert (AppSetting quote-follow-days). */
+    public static function followDays(): int
+    {
+        try { $s = db()->prepare("SELECT v FROM `AppSetting` WHERE k='quote-follow-days'"); $s->execute(); $v = $s->fetchColumn(); if (is_numeric($v)) return max(1, min(90, (int) $v)); } catch (Throwable $e) {}
+        return self::FOLLOW_DAYS_DEFAULT;
+    }
+
+    // PUT /api/quote-follow/settings { followDays } — Admin / Super Admin
+    public function saveSettings(): void
+    {
+        $a = authenticate();
+        if (!in_array($a['role'], ['SUPER_ADMIN', 'ADMIN'], true)) sendError('Only Admin / Super Admin can change this.', 403);
+        $d = request_body()['followDays'] ?? null;
+        if (!is_numeric($d) || $d < 1 || $d > 90) sendError('Choose between 1 and 90 days.', 400);
+        db()->prepare("INSERT INTO `AppSetting` (k,v,updatedById,updatedAt) VALUES ('quote-follow-days',?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedById=VALUES(updatedById), updatedAt=VALUES(updatedAt)")
+            ->execute([(string) (int) $d, $a['id'], now_sql()]);
+        log_activity($a['id'], 'QUOTE_FOLLOW_DAYS', 'AppSetting', 'quote-follow-days', ['days' => (int) $d]);
+        sendSuccess(['followDays' => (int) $d], 'Follow-up reminder: quotes with no follow-up for ' . (int) $d . ' days');
+    }
+
+    /**
+     * Open quotes (not PO received / closed, latest revision) whose last follow-up (status change or note,
+     * else the quote date) is $days or more days ago. $userId = only that engineer's.
+     */
+    public static function dueList(int $days, ?string $userId = null): array
+    {
+        $w = "q.supersededById IS NULL AND COALESCE(q.followStatus,'PENDING') NOT IN ('PO_RECEIVED','CLOSED')";
+        $p = [];
+        if ($userId) { $w .= ' AND q.userId=?'; $p[] = $userId; }
+        $s = db()->prepare("SELECT * FROM (SELECT q.id, q.quotationNumber, q.userId, q.totalAmount, COALESCE(c.companyName, q.toName) AS customer,
+                GREATEST(COALESCE(q.followUpdatedAt,'1970-01-01'), COALESCE((SELECT MAX(n.createdAt) FROM `QuotationNote` n WHERE n.quotationId=q.id),'1970-01-01'),
+                         COALESCE(q.quotationDate, q.createdAt)) AS lastTouch
+            FROM `Quotation` q LEFT JOIN `Customer` c ON c.id=q.customerId WHERE $w) t
+            WHERE t.lastTouch <= DATE_SUB(NOW(), INTERVAL ? DAY) ORDER BY t.lastTouch LIMIT 500");
+        $s->execute(array_merge($p, [$days]));
+        return array_map(function ($r) { $r['days'] = (int) floor((time() - strtotime($r['lastTouch'])) / 86400); return $r; }, $s->fetchAll());
+    }
+
+    /** Open reminders for these quotations → [quotationId => [reminders…]] */
+    public static function remindersFor(array $ids): array
+    {
+        if (!$ids) return [];
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $s = db()->prepare("SELECT r.*, u.name AS userName, cb.name AS createdByName FROM `QuoteReminder` r LEFT JOIN `User` u ON u.id=r.userId LEFT JOIN `User` cb ON cb.id=r.createdById
+                            WHERE r.quotationId IN ($in) AND r.doneAt IS NULL ORDER BY r.remindAt");
+        $s->execute($ids);
+        $out = [];
+        foreach ($s->fetchAll() as $r) $out[$r['quotationId']][] = ['id' => $r['id'], 'remindAt' => $r['remindAt'], 'note' => $r['note'], 'userId' => $r['userId'], 'userName' => $r['userName'],
+            'createdById' => $r['createdById'], 'createdByName' => $r['createdByName'], 'due' => $r['remindAt'] <= now_sql()];
+        return $out;
+    }
+
+    // POST /api/quote-follow/:id/reminders { remindAt: 'yyyy-mm-dd' or 'yyyy-mm-ddTHH:MM', note }
+    public function addReminder(string $id): void
+    {
+        $a = authenticate();
+        $q = self::quote($a, $id);
+        $b = request_body();
+        $at = trim((string) ($b['remindAt'] ?? ''));
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $at)) $at .= ' 09:30:00';
+        elseif (preg_match('/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})$/', $at, $m)) $at = $m[1] . ' ' . $m[2] . ':00';
+        else sendError('Choose the date to be reminded.', 400);
+        if (strtotime($at) === false) sendError('Choose the date to be reminded.', 400);
+        if ($at < date('Y-m-d H:i:s', time() - 300)) sendError('The reminder date is in the past.', 400);
+        $rid = gen_id();
+        db()->prepare('INSERT INTO `QuoteReminder` (id,quotationId,userId,createdById,remindAt,note,createdAt) VALUES (?,?,?,?,?,?,?)')
+            ->execute([$rid, $id, $q['userId'] ?: $a['id'], $a['id'], $at, mb_substr(trim((string) ($b['note'] ?? '')), 0, 500) ?: null, now_sql()]);
+        log_activity($a['id'], 'QUOTE_REMINDER_SET', 'Quotation', $id, ['at' => $at]);
+        sendSuccess(['reminders' => self::remindersFor([$id])[$id] ?? []], 'Reminder set for ' . date('j M, g:i a', strtotime($at)), 201);
+    }
+
+    private static function reminder(array $a, string $rid): array
+    {
+        $s = db()->prepare('SELECT * FROM `QuoteReminder` WHERE id=?'); $s->execute([$rid]);
+        $r = $s->fetch();
+        if (!$r) sendError('Reminder not found.', 404);
+        if (!self::seesAll($a) && $r['userId'] !== $a['id'] && $r['createdById'] !== $a['id']) sendError('Access denied.', 403);
+        return $r;
+    }
+
+    // PATCH /api/quote-follow/reminders/:rid { done: true }   DELETE /api/quote-follow/reminders/:rid
+    public function doneReminder(string $rid): void
+    {
+        $a = authenticate(); $r = self::reminder($a, $rid);
+        db()->prepare('UPDATE `QuoteReminder` SET doneAt=? WHERE id=?')->execute([now_sql(), $rid]);
+        sendSuccess(['reminders' => self::remindersFor([$r['quotationId']])[$r['quotationId']] ?? []], 'Reminder done');
+    }
+    public function deleteReminder(string $rid): void
+    {
+        $a = authenticate(); $r = self::reminder($a, $rid);
+        db()->prepare('DELETE FROM `QuoteReminder` WHERE id=?')->execute([$rid]);
+        sendSuccess(['reminders' => self::remindersFor([$r['quotationId']])[$r['quotationId']] ?? []], 'Reminder removed');
     }
 
     public function __construct()
