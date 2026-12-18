@@ -1,3 +1,12 @@
+# Update — 18 Dec (sixth): Quantity in the engineer's price request view
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once.
+
+- The engineer's price request table now also shows **Qty** (with the unit, e.g. "12 nos"), after Brand.
+- Columns: Product · Brand · Qty · Price · Discount · Net price · Lead time · Status.
+
+---
+
 # Update — 18 Dec (fifth): Simple price request view for engineers
 
 **Upload:** `crm/` (and `api/` if you did not upload the 18 Dec fourth update), then press **Ctrl+Shift+R** once.

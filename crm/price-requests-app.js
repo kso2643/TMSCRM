@@ -798,8 +798,8 @@
       var engView = !isAdminTier && !canRespond;
       if (engView) {
         var et = el('table', { class: 'pr-tbl', 'data-eng-view': b.id });
-        et.appendChild(el('thead', {}, [el('tr', {}, ['#', 'Product', 'Brand', 'Price', 'Discount', 'Net price', 'Lead time', 'Status'].map(function (h, i) {
-          return el('th', { class: i >= 3 && i <= 6 ? 'r' : null, text: h });
+        et.appendChild(el('thead', {}, [el('tr', {}, ['#', 'Product', 'Brand', 'Qty', 'Price', 'Discount', 'Net price', 'Lead time', 'Status'].map(function (h, i) {
+          return el('th', { class: i >= 3 && i <= 7 ? 'r' : null, text: h });
         }))]));
         var etb = el('tbody');
         b.items.forEach(function (it, i) {
@@ -817,6 +817,7 @@
             el('td', { class: 'pr-meta', text: String(i + 1) }),
             el('td', {}, [el('div', { style: 'font-weight:600', text: it.productName }), it.itemCode ? el('div', { class: 'pr-meta', text: it.itemCode }) : null]),
             el('td', { 'data-eng-brand': it.id, text: it.brand || '—' }),
+            el('td', { class: 'r', 'data-eng-qty': it.id, text: (it.quantity != null ? Number(it.quantity).toLocaleString('en-IN') : '—') + (it.quantity != null && it.unit ? ' ' + it.unit : '') }),
             el('td', { class: 'r', 'data-eng-price': it.id, text: ok ? money(it.approvedPrice) : '—' }),
             el('td', { class: 'r', 'data-eng-disc': it.id, text: ok ? (d ? d + '%' : '0%') : '—' }),
             el('td', { class: 'r', 'data-eng-net': it.id, style: ok ? 'font-weight:700;color:#15803d' : '', text: ok ? money(net) : '—' }),
