@@ -1,3 +1,17 @@
+# Update — 18 Dec (eighth): "Create Quotation" starts a fresh quotation
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once.
+
+- On the Quotations page, **📝 Create Quotation** (TMS) and **✦ New Quotation** (APJ) now open an **empty form**:
+  - The customer, address, items, quotation no., Kind Attn, designation, enquiry ref., price request no. and subject are cleared.
+  - Both dates are set to today, and there is one empty item line ready to fill.
+  - The terms (GST, payment, validity, delivery) and the signatory stay as they are.
+- **If something is on the form,** it asks first: "Start a new quotation?". Cancel keeps the form as it is. A quotation already saved is never changed by this.
+- The "Your unsaved quotation is back" bar and its saved copy are cleared, so the old quotation does not come back.
+- Saving after this always makes a new quotation with the next number.
+
+---
+
 # Update — 18 Dec (seventh): Fix "Could not save: Quotation not found" after uploading a quotation PDF
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once.
