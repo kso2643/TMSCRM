@@ -1,3 +1,15 @@
+# Update — 18 Dec (seventh): Fix "Could not save: Quotation not found" after uploading a quotation PDF
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once.
+
+- **What went wrong:** a TMS quotation loaded with **Load From PDF** kept the record number stored inside the PDF. When that quotation was not in the CRM (made on another computer, deleted, or never saved), **Save Quotation** tried to update a quotation that does not exist and showed "Quotation not found".
+- **Now, after you upload a PDF (TMS and APJ):**
+  - If the quotation is in the CRM (found by its record or by its **quotation number**), Save updates that same quotation — no duplicate.
+  - If it is not in the CRM, Save makes a **new** quotation.
+  - If the quotation was deleted while you were editing, Save makes a new one instead of showing the error.
+
+---
+
 # Update — 18 Dec (sixth): Quantity in the engineer's price request view
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once.

@@ -1773,7 +1773,7 @@ body.theme-apj { background: #0a1628; }
   color: var(--muted, #64748b);
 }
 </style>
-<script src="/fuel-expense-app.js?v=20261218f" defer></script><script src="/attendance-all-app.js?v=20261218f" defer></script><script src="/appointments-reminder-app.js?v=20261218f" defer></script><script src="/crm-global.js?v=20261218f" defer></script><script src="/product-suggest.js?v=20261218f" defer></script><script src="/quote-notes.js?v=20261218f" defer></script><script src="/quote-firm.js?v=20261218f" defer></script><script src="/quote-extras.js?v=20261218f" defer></script><script src="/quote-mail.js?v=20261218f" defer></script><script src="/pdf-view.js?v=20261218f" defer></script><script src="/quote-draft.js?v=20261218f" defer></script><script src="/quote-sign.js?v=20261218f" defer></script><link rel="stylesheet" href="/motion.css?v=20261218f"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
+<script src="/fuel-expense-app.js?v=20261218g" defer></script><script src="/attendance-all-app.js?v=20261218g" defer></script><script src="/appointments-reminder-app.js?v=20261218g" defer></script><script src="/crm-global.js?v=20261218g" defer></script><script src="/product-suggest.js?v=20261218g" defer></script><script src="/quote-notes.js?v=20261218g" defer></script><script src="/quote-firm.js?v=20261218g" defer></script><script src="/quote-extras.js?v=20261218g" defer></script><script src="/quote-mail.js?v=20261218g" defer></script><script src="/pdf-view.js?v=20261218g" defer></script><script src="/quote-draft.js?v=20261218g" defer></script><script src="/quote-sign.js?v=20261218g" defer></script><link rel="stylesheet" href="/motion.css?v=20261218g"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
 /* v11.59: unit of measure next to MOQ / Qty (Pcs, Ltr for oil, Kg…) — saved with each item, shown as "5 Ltr" */
 window.QU_UNITS = [['PCS','Pcs'],['NOS','Nos'],['SET','Set'],['BOX','Box'],['PKT','Pkt'],['PAIR','Pair'],['LTR','Ltr'],['ML','ml'],['KG','Kg'],['GM','g'],['MTR','Mtr'],['ROLL','Roll']];
 window.quUnitLabel = function (u) { u = String(u || 'PCS').toUpperCase(); var f = window.QU_UNITS.filter(function (x) { return x[0] === u; })[0]; return f ? f[1] : u; };
@@ -2380,9 +2380,7 @@ function quotationServerToLocal(q) {
             };
 
             try {
-                const saved = editingQuotationId
-                    ? await apiFetch("/quotations/" + editingQuotationId, { method: "PUT", body: JSON.stringify(payload) })
-                    : await apiFetch("/quotations", { method: "POST", body: JSON.stringify(payload) });
+                const saved = await crm_saveQuotation(editingQuotationId, payload);
                 // the number the server gave (with the engineer's initials, and -R1/-R2 when prices were revised)
                 const qn = saved && saved.data && saved.data.quotation && saved.data.quotation.quotationNumber;
                 if (qn) { gid("meta-no").value = qn; try { setText("q-meta-no", qn); } catch (e) {} }
@@ -3034,6 +3032,34 @@ async function unpackDataFromPdf(packed) {
   LOAD A QUOTATION BACK FROM AN UPLOADED PDF
   ========================================= */
 
+/* v11.83: a quotation loaded from a PDF → the saved quotation it belongs to in this CRM (by its id, else by its
+   quotation number), or null = Save makes a new one. The id inside an older / other device's PDF may not exist here. */
+async function crm_findSavedQuotation(id, number) {
+    if (id && typeof id === "string") {
+        try { const r = await apiFetch("/quotations/" + encodeURIComponent(id)); if (r && r.data && r.data.quotation) return id; } catch (e) {}
+    }
+    number = String(number || "").trim();
+    if (number) {
+        try {
+            const r = await apiFetch("/quotations?limit=20&search=" + encodeURIComponent(number));
+            const list = (r && r.data && (r.data.items || r.data.quotations || r.data)) || [];
+            const hit = (Array.isArray(list) ? list : []).find(function (x) { return String(x.quotationNumber || "").trim().toUpperCase() === number.toUpperCase(); });
+            if (hit && hit.id) return hit.id;
+        } catch (e) {}
+    }
+    return null;
+}
+window.crm_findSavedQuotation = crm_findSavedQuotation;
+/* PUT to a quotation that was deleted meanwhile → save it as a new quotation instead of failing */
+async function crm_saveQuotation(id, payload) {
+    if (id) {
+        try { return await apiFetch("/quotations/" + id, { method: "PUT", body: JSON.stringify(payload) }); }
+        catch (e) { if (!/not found/i.test(e.message || "")) throw e; }
+    }
+    return await apiFetch("/quotations", { method: "POST", body: JSON.stringify(payload) });
+}
+window.crm_saveQuotation = crm_saveQuotation;
+
 async function tms_handleQuotationPdfUpload(file) {
     if (!file) return;
     try {
@@ -3066,7 +3092,8 @@ async function tms_handleQuotationPdfUpload(file) {
         const qData = await unpackDataFromPdf(packed);
 
         applyQuotationData(qData);
-        editingQuotationId = qData.id || Date.now();
+        // v11.83: keep editing the saved quotation only when it is really in this CRM; otherwise Save makes a new one
+        editingQuotationId = await crm_findSavedQuotation(qData.serverId || qData.id, (document.getElementById("meta-no") || {}).value);
 
         tms_showSection("create-section");
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3747,6 +3774,8 @@ curY += 10;
   window.tms_applyCustomerIfKnown = tms_applyCustomerIfKnown;
   window.tms_searchCustomers = tms_searchCustomers;
   window.tms_handleQuotationPdfUpload = tms_handleQuotationPdfUpload;
+  // used by the automatic tests only
+  window.tms__test = { collect: collectQuotationData, pack: packDataForPdf, setEditing: function (id) { editingQuotationId = id; }, getEditing: function () { return editingQuotationId; } };
   window.tms_handleRestoreBackup = tms_handleRestoreBackup;
   window.tms_exportBackup = tms_exportBackup;
 })();
@@ -4403,9 +4432,7 @@ async function apj_saveQuotation() {
   };
 
   try {
-    const saved = editingQuotationId
-      ? await apiFetch('/quotations/' + editingQuotationId, { method: 'PUT', body: JSON.stringify(payload) })
-      : await apiFetch('/quotations', { method: 'POST', body: JSON.stringify(payload) });
+    const saved = await crm_saveQuotation(editingQuotationId, payload);
     // the number the server gave (with the engineer's initials, and -R1/-R2 when prices were revised)
     const qn = saved && saved.data && saved.data.quotation && saved.data.quotation.quotationNumber;
     if (qn) { const f = gid('meta-no'); if (f) { f.value = qn; f.dispatchEvent(new Event('input', { bubbles: true })); } }
@@ -5344,12 +5371,9 @@ async function apj_handleQuotationPdfUpload(file) {
       return;
     }
     // Keep editing the same saved quotation when it still exists; otherwise Save creates a new one.
-    editingQuotationId = null;
-    const sid = q.serverId || (typeof q.id === 'string' ? q.id : null);
-    if (sid) {
-      try { const r = await apiFetch('/quotations/' + encodeURIComponent(sid)); if (r && r.data && r.data.quotation) editingQuotationId = sid; } catch (e) { /* not in this CRM — save as new */ }
-    }
     apj_applyLoaded(q);
+    // v11.83: by id, else by the quotation number; not in this CRM → Save makes a new one
+    editingQuotationId = await crm_findSavedQuotation(q.serverId || (typeof q.id === 'string' ? q.id : null), (document.getElementById('meta-no') || {}).value);
     apj_showSection('create');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     showToast(exact
