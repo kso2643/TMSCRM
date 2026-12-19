@@ -30,8 +30,9 @@
   var paused = true;   // until the start-up restore is done
 
   function setBase(f) { base[f || firm()] = sig(collect(f || firm())); }
+  var discarded = false;   // v11.85: "Throw away" pressed — never save the form again on this page load
   function tick() {
-    if (paused) return;
+    if (paused || discarded) return;
     var f = firm(), d = collect(f);
     if (!d) return;
     var s = sig(d);
@@ -72,7 +73,18 @@
     var x = document.createElement('button');
     x.type = 'button'; x.textContent = 'Throw away'; x.setAttribute('data-qd-discard', '1');
     x.style.cssText = 'border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:8px;padding:5px 10px;font:600 12px Inter,system-ui,sans-serif;cursor:pointer';
-    x.onclick = function () { if (!confirm('Throw away this unsaved quotation?')) return; drop(); location.reload(); };
+    x.onclick = function () {
+      if (!confirm('Throw away this unsaved quotation?')) return;
+      // v11.85: the page used to save the restored form again while reloading, so it came back — stop that first
+      discarded = true; paused = true; drop();
+      b.remove();
+      var f = firm(), clear = f === 'TMS' ? window.tms_newQuotation : window.apj_newQuotation;
+      if (clear) {   // empty form straight away, no reload
+        var oc = window.confirm; window.confirm = function () { return true; };
+        try { clear(); } catch (e) {} finally { window.confirm = oc; }
+        drop(); setBase(f); discarded = false; paused = false;
+      } else location.reload();
+    };
     var ok = document.createElement('button');
     ok.type = 'button'; ok.textContent = 'OK';
     ok.style.cssText = 'border:0;background:#f08a24;color:#fff;border-radius:8px;padding:5px 12px;font:700 12px Inter,system-ui,sans-serif;cursor:pointer';

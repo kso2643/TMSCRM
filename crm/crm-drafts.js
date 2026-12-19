@@ -31,6 +31,9 @@
     } catch (e) { return {}; }
   }
   var saveT = null;
+  function persistNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} }
+  // v11.85: what was typed in the last moment before a refresh is kept too
+  ['pagehide', 'beforeunload'].forEach(function (ev) { window.addEventListener(ev, function () { if (saveT) persistNow(); }); });
   function persist() {
     clearTimeout(saveT);
     saveT = setTimeout(function () {
@@ -213,9 +216,11 @@
     var x = document.createElement('button'); x.type = 'button'; x.textContent = 'Throw away'; x.setAttribute('data-draft-discard', '1');
     x.style.cssText = 'border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;border-radius:8px;padding:4px 10px;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap';
     x.onclick = function () {
-      var P = page();
-      restored.forEach(function (r) { if (r.el.isConnected) setV(r.el, r.o); delete P[r.bk]; });
-      restored = []; persist(); c.remove();
+      // v11.85: everything kept for this page goes — also boxes not put back yet — and is written at once,
+      // so a refresh right after cannot bring it back
+      restored.forEach(function (r) { if (r.el.isConnected) setV(r.el, r.o); });
+      restored = []; pending = [];
+      delete store[path]; persistNow(); c.remove();
     };
     var ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'OK';
     ok.style.cssText = 'border:0;background:#f08a24;color:#fff;border-radius:8px;padding:4px 12px;font:700 12px Inter,system-ui,sans-serif;cursor:pointer';
@@ -224,5 +229,5 @@
     document.body.appendChild(c);
     setTimeout(function () { if (c.parentNode) c.remove(); }, 15000);
   }
-  window.CRMDrafts = { forget: function () { delete store[path]; persist(); }, _store: function () { return store; } };
+  window.CRMDrafts = { forget: function () { delete store[path]; persistNow(); }, _store: function () { return store; } };
 })();

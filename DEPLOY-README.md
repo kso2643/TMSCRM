@@ -1,3 +1,29 @@
+# Update — 19 Dec: "Throw away" really throws away, CEO Desk price requests list, break button next to the theme button
+
+**Upload:** `crm/`, then press **Ctrl+Shift+R** once.
+
+## 1. "Throw away" fixed (Quotations and every other page)
+- **Quotations:** pressing **Throw away** on "Your unsaved quotation is back" now empties the form at once. After a refresh it does **not** come back.
+  - Before, the page saved the restored quotation again while reloading, so it kept coming back.
+- **Other pages** ("What you typed before is back" bar): **Throw away** now removes everything kept for that page, including boxes not put back yet. It is cleared at once, so a refresh right after cannot bring it back.
+- Typing done just before a refresh is now kept too. Before, a very quick refresh could lose it.
+
+## 2. CEO Desk → 💰 Price requests — what it is for, and easier to use
+- **What it is for:** this tab is where the CEO / Admin gets prices **from suppliers** for an engineer's price request:
+  1. open the request;
+  2. ask one or more suppliers (WhatsApp / e-mail, items as a table);
+  3. type their prices;
+  4. compare and **choose who to buy from** — the answer goes back to the engineer on the Price requests page.
+- **New:** the tab now **lists the price requests** under "Price requests from the engineers": **⏳ Waiting for a price** and **✓ Answered**.
+  - Each row shows the request no., customer, who asked, items waiting and when it was raised. Red means 2+ days waiting.
+  - Click a row (or **Open →**) and its items open at the top — no need to type the number. Typing the number still works too.
+
+## 3. Tea break button in the top bar on every page, next to the theme button
+- On the normal pages the **☕ Take a break** button now sits **right next to the theme button (☾ / ☀)** at the top right.
+- On the pages with their own top bar — **Quotations** (after the TMS / APJ buttons), **Payroll** and **Meetings** — it is now **in that top bar** at the right instead of floating at the bottom of the screen.
+
+---
+
 # Update — 18 Dec (eighth): "Create Quotation" starts a fresh quotation
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once.

@@ -979,6 +979,37 @@
     host.appendChild(el('div', { class: 'md-card' }, [
       el('p', { style: 'margin:0 0 .5rem', text: 'Type a price request number to see all its items. Ask suppliers for the whole request or item by item, compare their prices, and choose the supplier to buy from — the admins are told and see it on the Price requests page.' }),
       el('div', { class: 'md-bar' }, [no, go]), info, panel]));
+    // v11.85: the open price requests right here — click one instead of typing its number
+    var lst = el('div', { id: 'md-pr-list' });
+    var lf = 'OPEN';
+    function listLoad() {
+      clear(lst).appendChild(el('div', { class: 'md-empty', text: 'Loading price requests…' }));
+      api('GET', '/price-requests/batches?status=' + lf).then(function (j) {
+        var bs = (j.data.batches || []).slice(0, 60), cn = j.data.counts || {};
+        clear(lst);
+        var tabs = el('div', { class: 'md-bar', style: 'margin:.2rem 0 .5rem' }, [['OPEN', '⏳ Waiting for a price (' + (cn.OPEN || 0) + ')'], ['DONE', '✓ Answered (' + (cn.DONE || 0) + ')']].map(function (t) {
+          return el('button', { type: 'button', class: 'md-btn sm' + (lf === t[0] ? ' pri' : ''), 'data-pr-list-tab': t[0], text: t[1], onclick: function () { lf = t[0]; listLoad(); } });
+        }));
+        lst.appendChild(tabs);
+        if (!bs.length) { lst.appendChild(el('div', { class: 'md-empty', text: lf === 'OPEN' ? 'No price request is waiting. 🎉' : 'Nothing answered yet.' })); return; }
+        var now = Date.now();
+        var tb = el('tbody', {}, bs.map(function (bt) {
+          var c = bt.counts || {}, tot = (bt.items || []).length, at = new Date(String(bt.createdAt || '').replace(' ', 'T'));
+          var days = isNaN(at) ? null : Math.floor((now - at) / 864e5);
+          return el('tr', { 'data-pr-row': bt.requestNo, style: 'cursor:pointer', title: 'Show the items and ask suppliers', onclick: function () { no.value = bt.requestNo; show(); window.scrollTo({ top: 0, behavior: 'smooth' }); } }, [
+            el('td', {}, [el('b', { text: bt.requestNo || '—' }), ' ', firmBadge(bt.firm)]),
+            el('td', { text: (bt.customer && bt.customer.companyName) || bt.companyName || '—' }),
+            el('td', { text: (bt.requestedBy && bt.requestedBy.name) || bt.engineerName || '—' }),
+            el('td', { class: 'md-n', text: (c.PENDING ? c.PENDING + ' of ' + tot + ' waiting' : tot + ' item' + (tot === 1 ? '' : 's')) }),
+            el('td', { class: 'md-n', style: lf === 'OPEN' && days != null && days >= 2 ? 'color:#dc2626;font-weight:700' : '', text: days == null ? '—' : days === 0 ? 'today' : days + ' d ago' }),
+            el('td', {}, [el('button', { type: 'button', class: 'md-btn sm pri', text: 'Open →' })])]);
+        }));
+        lst.appendChild(el('div', { style: 'overflow-x:auto' }, [el('table', { class: 'md-qtable', id: 'md-pr-table' }, [el('thead', {}, [el('tr', {}, ['Price request', 'Customer', 'Asked by', 'Items', 'Raised', ''].map(function (h, i) { return el('th', { class: i === 3 || i === 4 ? 'md-n' : '', text: h }); }))]), tb])]));
+      }).catch(function (e) { clear(lst).appendChild(el('div', { class: 'md-empty', style: 'color:#b91c1c', text: e.message })); });
+    }
+    host.appendChild(el('div', { class: 'md-card', style: 'margin-top:.8rem' }, [el('h3', { style: 'margin:0 0 .3rem;font-size:1rem', text: 'Price requests from the engineers' }),
+      el('p', { class: 'md-sub', style: 'margin:0 0 .4rem', text: 'Click a request → its items open above → ask one or more suppliers (WhatsApp / e-mail) → type their prices → compare and choose who to buy from → the answer goes back to the engineer on the Price requests page.' }), lst]));
+    listLoad();
     var m = location.hash.match(/^#prices-(.+)$/);
     if (m) { no.value = decodeURIComponent(m[1]); show(); }
   }

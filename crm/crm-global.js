@@ -788,16 +788,34 @@
      so the header items move aside for it and no text on the page is hidden behind it. */
   function breakSlot() {
     var slot = document.getElementById('crm-break-slot');
-    if (slot && slot.isConnected && slot.closest('header')) return slot;
-    var qs = Array.prototype.filter.call(document.querySelectorAll('header button, header a'), function (x) { return /Quick search/i.test(x.textContent || '') || x.hasAttribute('data-quick-search'); })[0];
-    if (!qs) return null;
-    var hdr = qs.closest('header');
-    var bell = document.getElementById('crm-bell') || Array.prototype.filter.call(hdr.querySelectorAll('a[href="/alerts/"], a[href="/alerts"]'), function (x) { return !x.closest('nav'); })[0];
-    var before = bell && bell.parentNode === qs.parentNode ? bell : qs;
+    if (slot && slot.isConnected && slot.closest('header, #company-switcher, .payroll-nav, .topbar')) return slot;
+    if (slot) slot.remove();
     slot = document.createElement('span'); slot.id = 'crm-break-slot';
-    slot.style.cssText = 'display:inline-block;flex:none;height:34px;width:0;margin-right:.4rem';
-    before.parentNode.insertBefore(slot, before);
-    return slot;
+    slot.style.cssText = 'display:inline-block;flex:none;height:34px;width:0;margin-right:.4rem;vertical-align:middle';
+    // v11.85: right next to the theme (☾ / ☀) button in the top bar
+    var hdr = Array.prototype.filter.call(document.querySelectorAll('header'), function (h) { var r = h.getBoundingClientRect(); return r.height && r.top < 80; })[0];
+    if (hdr) {
+      var theme = Array.prototype.filter.call(hdr.querySelectorAll('button'), function (x) {
+        return /^[☾☀🌙]$/.test((x.textContent || '').trim()) || x.querySelector('svg.lucide-moon, svg.lucide-sun, svg[class*="moon"], svg[class*="sun"]') || /theme|dark mode|light mode/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || ''));
+      })[0];
+      if (theme) { theme.parentNode.insertBefore(slot, theme); return slot; }
+      var qs = Array.prototype.filter.call(hdr.querySelectorAll('button, a'), function (x) { return /Quick search/i.test(x.textContent || '') || x.hasAttribute('data-quick-search'); })[0];
+      if (qs) {
+        var bell = document.getElementById('crm-bell') || Array.prototype.filter.call(hdr.querySelectorAll('a[href="/alerts/"], a[href="/alerts"]'), function (x) { return !x.closest('nav'); })[0];
+        var before = bell && bell.parentNode === qs.parentNode ? bell : qs;
+        before.parentNode.insertBefore(slot, before);
+        return slot;
+      }
+    }
+    // pages with their own top bar: Quotations (TMS / APJ switch), Payroll tabs, Meetings
+    var bar = document.querySelector('#company-switcher .cs-inner') || document.querySelector('.payroll-nav') || document.querySelector('.topbar');
+    if (bar && bar.getBoundingClientRect().top < 120) {
+      if (!bar.matches('#company-switcher .cs-inner')) slot.style.marginLeft = 'auto';
+      else slot.style.marginLeft = '.6rem';
+      bar.appendChild(slot);
+      return slot;
+    }
+    return null;
   }
   function placePill() {
     var pl = tRoot && tRoot.querySelector('.pill');
@@ -812,6 +830,9 @@
     pl.style.top = Math.round(r.top + (r.height - pl.getBoundingClientRect().height) / 2) + 'px';
   }
   window.addEventListener('resize', function () { var pl = tRoot && tRoot.querySelector('.pill'); if (pl && pl.classList.contains('top')) { pl.classList.toggle('mini', window.innerWidth < 640); placePill(); } });
+  // a top bar that scrolls with the page: the button follows it
+  var placeRaf = 0;
+  window.addEventListener('scroll', function () { if (placeRaf) return; placeRaf = requestAnimationFrame(function () { placeRaf = 0; var pl = tRoot && tRoot.querySelector('.pill'); if (pl && pl.classList.contains('top')) placePill(); }); }, { passive: true, capture: true });
 
   function startTracking() {
     installPunchLocationHook();
