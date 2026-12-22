@@ -155,6 +155,17 @@ class QuoteMailController
         return implode("\n", array_filter($lines, fn($l) => $l !== ''));
     }
 
+    /** active staff who can sign a quotation mail */
+    private static function senders(): array
+    {
+        try {
+            $rows = db()->query("SELECT id, name, role, designation, phone, email FROM `User` WHERE isActive=1 AND (deletedAt IS NULL) AND role IN ('SUPER_ADMIN','ADMIN','MANAGER','SALES_ENGINEER','SALES','ACCOUNTS') ORDER BY name")->fetchAll();
+        } catch (Throwable $e) {
+            $rows = db()->query("SELECT id, name, role, designation, phone, email FROM `User` WHERE isActive=1 ORDER BY name")->fetchAll();
+        }
+        return array_map(fn($r) => ['id' => $r['id'], 'name' => (string) $r['name'], 'role' => $r['role'], 'designation' => (string) ($r['designation'] ?? ''), 'phone' => (string) ($r['phone'] ?? ''), 'email' => (string) ($r['email'] ?? '')], $rows);
+    }
+
     private static function catalogues(): array
     {
         $rows = db()->query("SELECT id, title, brand, brands, docType, fileName, storedName, linkUrl, size FROM `ProductCatalogueFile` ORDER BY brand, title")->fetchAll();
@@ -185,6 +196,8 @@ class QuoteMailController
         arsort($recent);
         sendSuccess([
             'recentCc' => array_slice(array_keys($recent), 0, 30), 'standardCc' => $t['cc'], 'logo' => self::logoFile($co) ? true : false,
+            // v11.86: "Regards from" — anyone can be the person signing the mail (their name, designation, mobile, e-mail)
+            'senders' => self::senders(), 'senderId' => $q['userId'], 'companyName' => mb_strtoupper((string) (PurchaseOrderController::profile($co)['name'] ?? $co)),
             'draft' => ['quotationId' => $q['id'], 'kind' => $kind, 'company' => $co, 'to' => (string) ($q['c_email'] ?? ''), 'cc' => $cc,
                 'subject' => self::fill($t['subject'], $q), 'body' => self::fill($body, $q), 'attachPdf' => true],
             'quotation' => ['id' => $q['id'], 'quotationNumber' => $q['quotationNumber'], 'customer' => $q['toName'] ?: $q['companyName'], 'company' => $co, 'total' => (float) $q['totalAmount']],

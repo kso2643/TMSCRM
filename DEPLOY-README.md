@@ -1,3 +1,31 @@
+# Update — 22 Dec: Back buttons and phones, quotation mail "Regards from", Call / Visit rules in Meetings
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.
+
+## 1. Back button on every page, and phones
+- **Quotations:** a clear **← Back** button at the top left (goes to the page you came from, else the Dashboard).
+  - On a phone the dark top bar now wraps onto two lines: ← Back · Dashboard · Template · Upload Excel, then the TMS / APJ buttons. Before, it ran off the screen and the back link could not be seen.
+- **Payroll** (all 5 pages) and the **Trial sheet** now have ← Back too. The **Dashboard** shows it when you came from another page.
+- **Phones:** no page slides sideways any more. Accounts' "Receivables by days overdue" row now shows 2 boxes per line, and wide cards scroll inside themselves. All 54 pages were checked at phone width.
+
+## 2. Quotations page
+- **The orange "⚠ Choose TMS or APJ before saving" bar is gone.** The form that is open counts as chosen, and the bar now says "✓ This quotation is for TMS — Tulips Machining Solutions · press APJ to change". Save no longer stops to ask.
+- **E-mail → "Regards from"** (TMS and APJ): pick the person who signs the mail.
+  - Their name, designation, mobile and e-mail go under **Thanks & Regards**, and their e-mail is added to **CC** (your own e-mail stays in CC).
+  - Their e-mail and mobile come from the **Users** page.
+- **Signature preview with the logo:** under the text box you now see the signature as it will look — Thanks & Regards … and the **TMS / APJ logo** under it.
+- **Gmail / Outlook in the browser:** the logo is put on the clipboard automatically when you press those buttons. In the mail press Ctrl+A then Ctrl+V. The Outlook laptop app has the logo by itself.
+
+## 3. Meetings & follow-ups — Call and Visit
+- **Call:** the box becomes **📞 Call discussion** and must be filled in ("who you spoke to and what was discussed"). A call can be logged from anywhere.
+- **Visit** (and Trial support, Quotation / Technical discussion, Joint / Live visit) for sales engineers:
+  - **Only near the customer.** The form shows live "✅ You are 0.6 km from … you can save" or "❌ You are 9.3 km from … — a visit can be saved only within 1 km". **Save stays off** until you are close enough. The server checks it too.
+  - **Changing** a meeting's type to Visit later is checked the same way.
+- **Admins / Super Admin** choose the distance — **1, 2, 3, 4 or 5 km** (default 1 km) — in the Log a meeting form. It applies to everyone.
+- A customer with no saved location yet gets the engineer's location saved as theirs on the first visit, as before.
+
+---
+
 # Update — 19 Dec: "Throw away" really throws away, CEO Desk price requests list, break button next to the theme button
 
 **Upload:** `crm/`, then press **Ctrl+Shift+R** once.

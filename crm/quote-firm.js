@@ -77,7 +77,7 @@
     bar.className = picked ? '' : 'need';
     bar.querySelectorAll('[data-qf]').forEach(function (b) { b.classList.toggle('on', !!picked && b.getAttribute('data-qf') === picked); b.setAttribute('aria-checked', picked === b.getAttribute('data-qf') ? 'true' : 'false'); });
     bar.querySelector('.qf-s').textContent = picked
-      ? '✓ This quotation is for ' + (picked === 'TMS' ? 'TMS — Tulips Machining Solutions' : 'APJ — APJ Technologies')
+      ? '✓ This quotation is for ' + (picked === 'TMS' ? 'TMS — Tulips Machining Solutions' : 'APJ — APJ Technologies') + ' · press ' + (picked === 'TMS' ? 'APJ' : 'TMS') + ' to change'
       : '⚠ Choose TMS or APJ before saving (the ' + cur + ' form is open now)';
   }
 
@@ -163,6 +163,10 @@
     wrapPick('prLoadIntoQuotation', function (a) { return a[0]; });
     wrapSave('tms_saveQuotation', 'TMS');
     wrapSave('apj_saveQuotation', 'APJ');
+    var origSet = window.setActiveCompany;
+    if (typeof origSet === 'function' && !origSet.__qf) { window.setActiveCompany = function (f) { var r = origSet.apply(this, arguments); if (f === 'TMS' || f === 'APJ') mark(f); return r; }; window.setActiveCompany.__qf = true; }
+    // v11.86: the form that is open counts as chosen — shown clearly, no "choose first" warning on every visit
+    picked = current();
     draw();
     fillAutoNo('APJ'); fillAutoNo('TMS');
   }

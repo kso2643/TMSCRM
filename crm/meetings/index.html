@@ -350,8 +350,12 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
 .dark .fu-chip{background:#0f172a;border-color:#334155;color:#e2e8f0}.dark .fu-chip.on{background:#1e3a8a55}
 .today-fixed{padding:.55rem .75rem;border:1px solid #cbd5e1;border-radius:.5rem;background:#f1f5f9;color:#0f172a;font-weight:600;font-size:.9rem}
 .dark .today-fixed{background:#1e293b;border-color:#334155;color:#e2e8f0}
+.visit-check .vc{margin:-4px 0 12px;padding:9px 12px;border-radius:10px;font-size:13px;line-height:1.4}
+.vc-ok{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.vc-bad{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
+.vc-wait{background:#fffbeb;color:#92400e;border:1px solid #fde68a}.vc-info{background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe}
+.vc-set{margin-left:6px;font-weight:600}.vc-set select{margin-left:4px;padding:2px 6px;border-radius:6px;border:1px solid #93c5fd}
 </style>
-<script src="/fuel-expense-app.js?v=20261219a" defer></script><script src="/attendance-all-app.js?v=20261219a" defer></script><script src="/appointments-reminder-app.js?v=20261219a" defer></script><script src="/crm-global.js?v=20261219a" defer></script><link rel="stylesheet" href="/motion.css?v=20261219a"/><link rel="stylesheet" href="/crm-ui.css?v=20261219a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script></head>
+<script src="/fuel-expense-app.js?v=20261222a" defer></script><script src="/attendance-all-app.js?v=20261222a" defer></script><script src="/appointments-reminder-app.js?v=20261222a" defer></script><script src="/crm-global.js?v=20261222a" defer></script><link rel="stylesheet" href="/motion.css?v=20261222a"/><link rel="stylesheet" href="/crm-ui.css?v=20261222a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script></head>
 <body>
 
 <div id="auth-gate" class="state-block" style="max-width:420px;margin:80px auto;">
@@ -1403,7 +1407,8 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
               }).join("") + "</select></div>"
           : "") +
         jointHtml("new", null) +
-        '<div class="field-group"><label for="new-summary">Discussion summary</label><textarea id="new-summary" placeholder="What was discussed?"></textarea></div>' +
+        '<div id="new-visit-check" class="visit-check"></div>' +
+        '<div class="field-group"><label for="new-summary" id="new-summary-label">Discussion summary</label><textarea id="new-summary" placeholder="What was discussed?"></textarea></div>' +
         '<div class="field-group"><label for="new-req">Customer requirements</label><textarea id="new-req" placeholder="Tools, quantities, specs…" style="min-height:54px"></textarea></div>' +
         '<div class="field-group"><label for="new-notes">Notes</label><textarea id="new-notes" placeholder="Anything else" style="min-height:54px"></textarea></div>' +
         '<div class="field-group"><label>Photos, files &amp; voice notes</label><div id="new-att"></div></div>' +
@@ -1437,6 +1442,56 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
     enableAddNew();
     openBackdrop();
     setTimeout(function () { q.focus(); }, 50);
+    var tsel = document.getElementById("new-type");
+    if (tsel) tsel.addEventListener("change", typeUi);
+    clearInterval(createState.visitTimer);
+    createState.visitTimer = setInterval(function () { if (!document.getElementById("new-visit-check")) { clearInterval(createState.visitTimer); return; } typeUi(); }, 4000);
+    typeUi();
+  }
+
+  /* v11.86: Call → "Call discussion" (needed); Visit (and the other at-the-customer types) → only near the
+     customer: the distance shows live and Save waits until you are within the set radius (1–5 km). */
+  function geoMeters(a1, o1, a2, o2) {
+    var R = 6371000, r = Math.PI / 180, dA = (a2 - a1) * r, dO = (o2 - o1) * r;
+    var x = Math.sin(dA / 2) * Math.sin(dA / 2) + Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin(dO / 2) * Math.sin(dO / 2);
+    return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+  function typeUi() {
+    var tsel = document.getElementById("new-type"), box = document.getElementById("new-visit-check");
+    var lab = document.getElementById("new-summary-label"), ta = document.getElementById("new-summary"), save = document.getElementById("drawer-save");
+    if (!tsel || !box) return;
+    var t = tsel.value, rule = state.visitRule || { km: 1, remote: ["CALL", "ONLINE"], roles: ["SALES", "SALES_ENGINEER"], canSet: false };
+    var remote = rule.remote.indexOf(t) !== -1;
+    if (lab) lab.innerHTML = t === "CALL" ? '📞 Call discussion <span class="req">*</span>' : t === "ONLINE" ? "💻 Online meeting discussion" : "Discussion summary";
+    if (ta) ta.placeholder = t === "CALL" ? "Who you spoke to and what was discussed on the call…" : t === "ONLINE" ? "What was discussed in the online meeting?" : "What was discussed?";
+    var me = state.currentUser || {}, applies = rule.roles.indexOf(me.role) !== -1;
+    var blocked = false, html = "";
+    if (remote) html = "";
+    else if (!applies) {
+      html = '<div class="vc vc-info">📍 Sales engineers can log a ' + escapeHtml(humanize(t).toLowerCase()) + " only within <b>" + rule.km + " km</b> of the customer.";
+      if (rule.canSet) html += ' <label class="vc-set">Distance <select id="visit-radius">' + [1, 2, 3, 4, 5].map(function (k) { return '<option value="' + k + '"' + (k === rule.km ? " selected" : "") + ">" + k + " km</option>"; }).join("") + "</select></label>";
+      html += "</div>";
+    } else {
+      var c = createState.customer, g = window.CRMGeo && window.CRMGeo.state ? window.CRMGeo.state() : {}, fix = g && g.fix;
+      if (!c) html = '<div class="vc vc-info">📍 A visit is logged at the customer — choose the customer to check you are within ' + rule.km + " km. For a phone call choose <b>Call</b>.</div>";
+      else if (!fix) { html = '<div class="vc vc-wait">📍 Getting your location… (turn on Location / GPS). A visit can be saved only within ' + rule.km + " km of " + escapeHtml(c.companyName) + ".</div>"; blocked = true; }
+      else if (c.lat == null || c.lng == null || c.lat === "" || c.lng === "") html = '<div class="vc vc-info">📍 ' + escapeHtml(c.companyName) + " has no saved location yet — your current location will be saved as theirs.</div>";
+      else {
+        var d = geoMeters(fix.lat, fix.lng, Number(c.lat), Number(c.lng)), ok = d - Math.min(fix.acc || 0, 300) <= rule.km * 1000;
+        html = ok ? '<div class="vc vc-ok" data-visit-ok="1">✅ You are ' + (d / 1000).toFixed(1) + " km from " + escapeHtml(c.companyName) + " — within " + rule.km + " km, you can save the visit.</div>"
+          : '<div class="vc vc-bad" data-visit-far="1">❌ You are ' + (d / 1000).toFixed(1) + " km from " + escapeHtml(c.companyName) + ". A visit can be saved only within <b>" + rule.km + " km</b> of the customer. Go to the customer, or choose <b>Call</b> for a phone call.</div>";
+        blocked = !ok;
+      }
+    }
+    box.innerHTML = html;
+    var rs = document.getElementById("visit-radius");
+    if (rs) rs.addEventListener("change", function () {
+      apiFetch("/meetings/visit-rule", { method: "PUT", body: JSON.stringify({ radiusKm: Number(rs.value) }) }).then(function (r) {
+        state.visitRule.km = Number(rs.value); typeUi();
+        box.insertAdjacentHTML("beforeend", '<div class="vc vc-ok">' + escapeHtml(r.message || "Saved") + "</div>");
+      }).catch(function (e) { box.insertAdjacentHTML("beforeend", '<div class="vc vc-bad">' + escapeHtml(e.message) + "</div>"); });
+    });
+    if (save && !save.textContent.match(/Saving|Uploading/)) { save.disabled = blocked; save.title = blocked ? "Only at the customer — see the note above" : ""; }
   }
 
   function searchCustomers(term) {
@@ -1467,12 +1522,13 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
 
   function chooseCustomer(c) {
     createState.customer = c;
+    setTimeout(typeUi, 0);
     var pick = document.getElementById("cust-pick");
     pick.innerHTML = '<div class="cust-chosen"><span><b>' + escapeHtml(c.companyName) + "</b>" +
       (c.contactPerson ? ' <span style="color:var(--muted)">· ' + escapeHtml(c.contactPerson) + "</span>" : "") +
       '</span><button type="button" id="cust-change">Change</button></div>';
     document.getElementById("cust-change").addEventListener("click", function () {
-      createState.customer = null;
+      createState.customer = null; setTimeout(typeUi, 0);
       pick.innerHTML = '<input type="text" id="new-cust-q" placeholder="Type company, contact or phone…" autocomplete="off" /><div class="cust-results is-hidden" id="cust-results"></div>';
       var q = document.getElementById("new-cust-q");
       q.addEventListener("input", function () {
@@ -1490,6 +1546,7 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
     var err = !createState.customer ? "Choose the customer."
       : !val("new-date") ? "Enter the meeting date."
       : forFollowup && !val("new-fu-date") ? "Enter the follow-up date."
+      : val("new-type") === "CALL" && !val("new-summary") ? "Write the call discussion — who you spoke to and what was discussed."
       : "";
     if (err) { feedback.innerHTML = '<div class="save-feedback err">' + err + "</div>"; return; }
 
@@ -1639,6 +1696,7 @@ h1.page-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.01em; }
         if (res.data.statuses && res.data.statuses.length) VALID_STATUSES = res.data.statuses;
         if (res.data.types && res.data.types.length) VALID_TYPES = res.data.types;
         if (res.data.priorities && res.data.priorities.length) VALID_PRIORITIES = res.data.priorities;
+        state.visitRule = { km: res.data.visitRadiusKm || 1, remote: res.data.remoteTypes || ["CALL", "ONLINE"], roles: res.data.visitRuleRoles || ["SALES", "SALES_ENGINEER"], canSet: !!res.data.canSetVisitRadius };
       }).catch(function () { /* keep the built-in fallback lists above if this fails */ })
         .then(populateStaticFilterOptions)
     ];

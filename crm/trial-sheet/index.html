@@ -33,6 +33,8 @@ img{display:block;max-width:100%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ===== app bar ===== */
+.ts-back{display:inline-flex;align-items:center;gap:5px;color:#fff;text-decoration:none;font:600 13px/1 inherit;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:7px 11px;white-space:nowrap}.ts-back:hover{background:rgba(255,255,255,.12)}
+@media (max-width:480px){.ts-back .ts-back-t{display:none}}
 #appbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:600;background:var(--navy);color:#fff;border-bottom:3px solid var(--accent);display:flex;align-items:center;gap:14px;padding:8px 18px;min-height:56px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;background:none;border:0;color:#fff;text-align:left;min-width:0}
 .logo-box{width:38px;height:38px;background:#fff;border-radius:3px;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden}
@@ -344,11 +346,12 @@ details.fmt ul{margin:6px 0 0 18px}
 :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 html { scroll-padding-top: env(safe-area-inset-top, 0px); }
 </style>
-<link rel="stylesheet" href="/motion.css?v=20261219a"/></head>
+<link rel="stylesheet" href="/motion.css?v=20261222a"/></head>
 <body>
 <div id="toasts" aria-live="polite"></div>
 
 <header id="appbar">
+  <a href="/dashboard/" id="crm-back" class="ts-back" title="Back to the previous page" onclick="try{if(document.referrer&&new URL(document.referrer).origin===location.origin&&new URL(document.referrer).pathname!==location.pathname&&history.length>1){history.back();return false;}}catch(e){}return true;">&larr; <span class="ts-back-t">Back</span></a>
   <button class="brand" id="btn-home" type="button" title="Saved analyses">
     <span class="logo-box"><img id="brand-logo" alt=""></span>
     <span class="brand-text"><b>Existing situation data analysis</b><small>Trial data sheet &middot; CNC &amp; milling</small></span>

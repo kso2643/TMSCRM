@@ -76,8 +76,31 @@ class MeetingController
     // GET /api/meetings/meta
     public function meta(): void
     {
-        authenticate();
-        sendSuccess(['statuses' => self::statuses(), 'types' => self::types(), 'priorities' => self::priorities()]);
+        $a = authenticate();
+        sendSuccess(['statuses' => self::statuses(), 'types' => self::types(), 'priorities' => self::priorities(),
+            // v11.86: a visit is logged only near the customer — the distance (1–5 km) and who it applies to
+            'visitRadiusKm' => self::visitRadiusM() / 1000, 'remoteTypes' => self::REMOTE_TYPES, 'visitRuleRoles' => LocationGuard::ROLES,
+            'canSetVisitRadius' => in_array($a['role'], ['SUPER_ADMIN', 'ADMIN'], true)]);
+    }
+
+    /** v11.86: how near the customer a visit must be logged — 1 to 5 km, set by Admin / Super Admin (AppSetting visit-radius-km). */
+    public static function visitRadiusM(): int
+    {
+        try { $s = db()->prepare("SELECT v FROM `AppSetting` WHERE k='visit-radius-km'"); $s->execute(); $v = $s->fetchColumn(); if (is_numeric($v)) return (int) round(max(1, min(5, (float) $v)) * 1000); } catch (Throwable $e) {}
+        return self::VISIT_RADIUS_M;
+    }
+
+    // PUT /api/meetings/visit-rule { radiusKm: 1..5 }
+    public function setVisitRule(): void
+    {
+        $a = authenticate();
+        if (!in_array($a['role'], ['SUPER_ADMIN', 'ADMIN'], true)) sendError('Only Admin / Super Admin can change this.', 403);
+        $km = request_body()['radiusKm'] ?? null;
+        if (!is_numeric($km) || $km < 1 || $km > 5) sendError('Choose 1 to 5 km.', 400);
+        db()->prepare("INSERT INTO `AppSetting` (k,v,updatedById,updatedAt) VALUES ('visit-radius-km',?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), updatedById=VALUES(updatedById), updatedAt=VALUES(updatedAt)")
+            ->execute([(string) (float) $km, $a['id'], now_sql()]);
+        log_activity($a['id'], 'VISIT_RADIUS', 'AppSetting', 'visit-radius-km', ['km' => (float) $km]);
+        sendSuccess(['visitRadiusKm' => (float) $km], 'A visit can now be logged within ' . (float) $km . ' km of the customer');
     }
 
     // GET /api/meetings
@@ -264,10 +287,11 @@ class MeetingController
             return;
         }
         $d = LocationHistoryController::meters($lat, $lng, (float) $customer['lat'], (float) $customer['lng']);
-        if ($d - min($acc, 300) <= self::VISIT_RADIUS_M) return;
+        $rad = self::visitRadiusM();
+        if ($d - min($acc, 300) <= $rad) return;
         // a rough tower / Wi-Fi fix: say so, rather than "you are far away"
         if ($acc > 300) sendError('Your location is not accurate enough (±' . number_format($acc / 1000, 1) . ' km) to check that you are at ' . $customer['companyName'] . '. Turn on GPS / "Precise location" for the CRM, step outside for a moment and try again. For a phone call, choose the type "Call".', 400);
-        sendError('You are ' . number_format($d / 1000, 1) . ' km from ' . $customer['companyName'] . '. A visit can be logged only at the customer (within 1 km). If the customer\'s saved location is wrong, ask an admin to correct it on the Customer map. For a phone call, choose the type "Call".', 400);
+        sendError('You are ' . number_format($d / 1000, 1) . ' km from ' . $customer['companyName'] . '. A visit can be logged only at the customer (within ' . rtrim(rtrim(number_format($rad / 1000, 1), '0'), '.') . ' km). If the customer\'s saved location is wrong, ask an admin to correct it on the Customer map. For a phone call, choose the type "Call".', 400);
     }
 
     // POST /api/meetings
@@ -356,6 +380,12 @@ class MeetingController
         $maybe = function($key, $col) use ($b, &$sets, &$params) {
             if (!empty($b[$key])) { $sets[] = "$col=?"; $params[] = $b[$key]; }
         };
+        // v11.86: turning a call into a visit (or any at-customer type) — only at the customer, like a new visit
+        if (!empty($b['meetingType']) && strtoupper((string) $b['meetingType']) !== strtoupper((string) $existing['meetingType'])
+            && !in_array(strtoupper((string) $b['meetingType']), self::REMOTE_TYPES, true)) {
+            $cs = db()->prepare('SELECT companyName, lat, lng FROM `Customer` WHERE id=? LIMIT 1'); $cs->execute([$existing['customerId']]);
+            if ($cu = $cs->fetch()) self::mustBeAtCustomer($auth, (string) $existing['customerId'], $cu, (string) $b['meetingType']);
+        }
         $maybe('meetingType', 'meetingType');
         if (!empty($b['meetingDate']))    { $sets[]='meetingDate=?';  $params[]=to_dt($b['meetingDate']); }
         if (!empty($b['status']))         { $sets[]='status=?';       $params[]=$b['status']; }

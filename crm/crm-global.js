@@ -153,10 +153,20 @@
   // ── "← Back" button in the top bar of every page (v11.58) ──
   //    Goes back to the page you came from; opened directly (no CRM page before it) → Dashboard.
   (function backButton() {
-    if (window.__crmBack || /^\/(login|trial-sheet)?\/?$/.test(location.pathname) || /^\/dashboard\/?$/.test(location.pathname)) return;
-    window.__crmBack = true;
     function cameFromCrm() {
       try { return document.referrer && new URL(document.referrer).origin === location.origin && new URL(document.referrer).pathname !== location.pathname; } catch (e) { return false; }
+    }
+    // v11.86: every page — the start pages (Dashboard) only when you came from another CRM page
+    if (window.__crmBack || /^\/login\/?$/.test(location.pathname) || (/^\/(dashboard\/?)?$/.test(location.pathname) && !cameFromCrm())) return;
+    window.__crmBack = true;
+    // a page that already has its own back link (Quotations "← Back", Meetings "← Dashboard")
+    function hasOwnBack() {
+      if (document.getElementById('cs-back')) return true;
+      return Array.prototype.some.call(document.querySelectorAll('a, button'), function (x) {
+        if (x.id === 'crm-back') return false;
+        var r = x.getBoundingClientRect();
+        return r.width && r.top < 140 && /^\s*(←|⟵)\s*(back|dashboard|reports)\b/i.test(x.textContent || '');
+      });
     }
     function goBack() {
       if (cameFromCrm() && history.length > 1) history.back();
@@ -164,8 +174,9 @@
     }
     function add() {
       if (document.getElementById('crm-back')) return true;
-      var hd = document.querySelector('header.fixed, header.sticky, header');
-      if (!hd) return false;
+      var hd = document.querySelector('header.fixed, header.sticky, header') || document.querySelector('.payroll-nav');
+      if (!hd) return hasOwnBack();
+      if (!hd.matches('header') && hasOwnBack()) return true;
       var b = document.createElement('button');
       b.id = 'crm-back'; b.type = 'button';
       b.setAttribute('aria-label', 'Back'); b.title = 'Back';
@@ -173,7 +184,9 @@
       b.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.55);background:transparent;color:inherit;font-size:13px;font-weight:600;cursor:pointer;flex:0 0 auto';
       b.addEventListener('click', goBack);
       var h1 = hd.querySelector('h1');
-      if (h1 && h1.parentNode === hd) hd.insertBefore(b, h1); else hd.insertBefore(b, hd.children[1] || null);
+      if (h1 && h1.parentNode === hd) hd.insertBefore(b, h1);
+      else if (hd.id === 'appbar' || hd.classList.contains('payroll-nav')) { b.style.marginRight = '8px'; hd.insertBefore(b, hd.firstChild); }   // Trial sheet, Payroll tabs
+      else hd.insertBefore(b, hd.children[1] || null);
       if (!document.getElementById('crm-back-css')) {
         var st = document.createElement('style'); st.id = 'crm-back-css';
         st.textContent = '#crm-back:hover{background:rgba(148,163,184,.15)}@media (max-width:480px){#crm-back .crm-back-t{display:none}#crm-back{padding:6px 9px}}@media print{#crm-back{display:none}}';
@@ -187,7 +200,13 @@
       setTimeout(function () { mo.disconnect(); }, 20000);
     }
     // React pages redraw the top bar — put the button back if it goes
-    setInterval(function () { if (!document.getElementById('crm-back')) add(); }, 1500);
+    setInterval(function () { if (!document.getElementById('crm-back') && !hasOwnBack()) add(); }, 1500);
+    // v11.86: no page scrolls sideways on a phone because one wide box sticks out
+    if (!document.getElementById('crm-mobile-css')) {
+      var mc = document.createElement('style'); mc.id = 'crm-mobile-css';
+      mc.textContent = '@media (max-width:760px){html,body{overflow-x:clip;max-width:100%}img{max-width:100%}}';
+      (document.head || document.documentElement).appendChild(mc);
+    }
   })();
 
   // ── Photos open in the CRM's viewer (⬇ Download, ↗ Share), not as a download (v11.57) ──

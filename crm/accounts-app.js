@@ -131,6 +131,8 @@
       '.ac-badge{display:inline-block;padding:.08rem .5rem;border-radius:999px;font-size:.72rem;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);white-space:nowrap}',
       'button.ac-badge{border:0;cursor:pointer}',
       '.ac-empty{padding:1.5rem;text-align:center;color:#64748b;font-size:.88rem}',
+      '@media (max-width:640px){.ac-age{grid-template-columns:repeat(2,1fr)!important}}',
+      '.ac-card{min-width:0;max-width:100%;overflow-x:auto}.ac-2>*{min-width:0}',
       '.ac-age{display:grid;grid-template-columns:repeat(5,1fr);gap:.4rem}.ac-age div{border-radius:.6rem;padding:.55rem;background:#f8fafc;font-size:.78rem}.dark .ac-age div{background:#0f172a}',
       '.ac-age b{display:block;font-size:.98rem;margin-top:.15rem;font-variant-numeric:tabular-nums}',
       '.ac-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2147483400;display:flex;align-items:flex-start;justify-content:center;padding:4vh 1rem;overflow:auto}',

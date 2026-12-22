@@ -288,6 +288,7 @@ try {
         $ctrl = new MeetingController(); $exp = new ExportController();
         match (true) {
             $method === 'GET'   && $c1 === 'meta'                       => $ctrl->meta(),
+            $method === 'PUT'   && $c1 === 'visit-rule'                 => $ctrl->setVisitRule(),
             $method === 'GET'   && $c1 === 'today-followups'            => $ctrl->todayFollowups(),
             $method === 'GET'   && $c1 === 'alerts'                     => $ctrl->alerts(),
             $method === 'PATCH' && $c1 === 'alerts' && $c3 === 'read'   => $ctrl->markAlertRead($c2),

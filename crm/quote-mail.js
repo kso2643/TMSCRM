@@ -52,6 +52,8 @@
       '#qm-toast.bad{background:#b91c1c}',
       '.qm-ccbar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:-2px 0 8px 78px;font-size:12px}',
       '.qm-chip{border:1px solid #cbd5e1;background:#f8fafc;color:#1e3a8a;border-radius:999px;padding:2px 9px;font:600 12px system-ui;cursor:pointer}.qm-chip.save{background:#1e3a8a;color:#fff;border-color:#1e3a8a}',
+      '.qm-sig{margin:8px 0 2px;padding:8px 10px;border:1px dashed #cbd5e1;border-radius:8px;background:#fff;color:#0f172a}.qm-sig-h{font:700 11.5px system-ui;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}',
+      '.qm-sig-t{white-space:pre-wrap;font:13px/1.4 Calibri,Arial,sans-serif}',
       '.qm-logo-note{display:flex;align-items:center;gap:4px;font-size:12.5px;color:#475569;margin:6px 0 2px;padding:6px 8px;border:1px dashed #cbd5e1;border-radius:8px;background:#fff}',
       '.qm-modal{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2147483000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px 10px}',
       '.qm-dlg{background:#fff;color:#0f172a;border-radius:14px;width:100%;max-width:820px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.3);font:14px system-ui,sans-serif}',
@@ -95,6 +97,7 @@
       return api('GET', '/quote-mail/draft?quotationId=' + encodeURIComponent(qid) + '&kind=' + k).then(function (j) {
         state.cats = j.data.catalogues || []; state.canApprove = j.data.canApprove; state.info = j.data.quotation; state.driver = j.data.driver;
         state.recentCc = j.data.recentCc || []; state.standardCc = j.data.standardCc || ''; state.logo = !!j.data.logo;
+        state.senders = j.data.senders || []; state.senderId = j.data.senderId || ''; state.companyName = j.data.companyName || ''; window.__qmCompanyName = state.companyName;
         return j.data.draft;
       });
     }
@@ -141,12 +144,48 @@
       }
       F.cc.addEventListener('input', ccChips);
       dlg.appendChild(ccBar); ccChips();
+      // v11.86: "Regards from" — choose who signs the mail; their name, designation, mobile and e-mail go in the
+      // Thanks & Regards block and their e-mail in CC
+      var autoCc = '';
+      if ((state.senders || []).length) {
+        var who = el('select', { id: 'qm-from', title: 'The person whose name, mobile and e-mail go under Thanks & Regards' }, state.senders.map(function (u) {
+          return el('option', { value: u.id, text: u.name + (u.designation ? ' — ' + u.designation : '') + (u.email ? ' · ' + u.email : ' · (no e-mail on the Users page)') });
+        }));
+        who.value = state.senderId && state.senders.some(function (u) { return u.id === state.senderId; }) ? state.senderId : state.senders[0].id;
+        F.from = row('Regards from', who);
+        var cur0 = state.senders.filter(function (u) { return u.id === who.value; })[0];
+        autoCc = cur0 && cur0.email ? cur0.email.toLowerCase() : '';
+        if (autoCc && autoCc === String(me().email || '').toLowerCase()) autoCc = '';   // my own e-mail stays in CC
+        who.onchange = function () {
+          var u = state.senders.filter(function (x) { return x.id === who.value; })[0];
+          if (!u) return;
+          F.body.value = withRegards(F.body.value, regardsFor(u));
+          // CC: take out the last signer's e-mail we put in, add this one's
+          var list = F.cc.value.split(/[,;\s]+/).filter(Boolean).filter(function (e) { return e.toLowerCase() !== autoCc; });
+          autoCc = (u.email || '').toLowerCase();
+          var mine = String(me().email || '').toLowerCase();
+          if (autoCc && list.map(function (e) { return e.toLowerCase(); }).indexOf(autoCc) === -1) list.push(u.email);
+          F.cc.value = list.join(', ');
+          if (autoCc === mine) autoCc = '';
+          F.cc.dispatchEvent(new Event('input', { bubbles: true }));
+          sigPreview();
+          toast('Regards from ' + u.name + (u.email ? ' — ' + u.email + ' added to CC' : ' (add their e-mail on the Users page)'));
+        };
+      }
       F.subject = row('Subject', el('input', { type: 'text', id: 'qm-subject', value: d.subject || '' }));
       F.body = el('textarea', { id: 'qm-body' }); F.body.value = d.body || '';
       dlg.appendChild(F.body);
-      if (state.logo) dlg.appendChild(el('div', { class: 'qm-logo-note', id: 'qm-logo-note' }, [
-        el('img', { src: '/brand/' + coName.toLowerCase() + '-logo.png', alt: coName + ' logo', style: 'height:34px;width:auto;vertical-align:middle;margin-right:8px' }),
-        'The ' + coName + ' logo is added under your regards in the mail.']));
+      // v11.86: the signature as it will look in the mail — the regards with the company logo under it
+      var sig = el('div', { class: 'qm-sig', id: 'qm-sig' });
+      function sigPreview() {
+        var m = /^\s*(thanks\s*&\s*regards|regards|best regards|with regards)[\s\S]*$/im.exec(F.body.value || '');
+        sig.innerHTML = '';
+        sig.appendChild(el('div', { class: 'qm-sig-h', text: '✍ Signature in the mail' }));
+        sig.appendChild(el('div', { class: 'qm-sig-t', text: m ? m[0].trim() : '(no "Thanks & Regards" in the text — the logo goes at the end)' }));
+        if (state.logo) sig.appendChild(el('img', { src: '/brand/' + coName.toLowerCase() + '-logo.png', alt: coName + ' logo', 'data-qm-sig-logo': coName, style: 'height:48px;width:auto;display:block;margin-top:6px' }));
+      }
+      F.body.addEventListener('input', sigPreview);
+      dlg.appendChild(sig); sigPreview();
       // attachments
       var att = el('div', { class: 'qm-att' });
       F.pdf = el('input', { type: 'checkbox', id: 'qm-pdf' }); F.pdf.checked = d.attachPdf !== false;
@@ -280,7 +319,11 @@
         } }));
       } else {
         var dl = function () { c.files.reduce(function (p, f, n) { return p.then(function () { return downloadFile(M, n, f.name); }); }, Promise.resolve()).catch(function (x) { toast(x.message, true); }); };
-        var go = function (url) { return function () { window.open(url, '_blank'); dl(); opened(); }; };
+        // v11.86: web mail cannot take a picture from a link — the text WITH the logo is copied first: paste it in (Ctrl+A, Ctrl+V)
+        var go = function (url) { return function () {
+          copyWithLogo(c.body, M.company).then(function (ok) { if (ok) toast('Mail opened. For the logo under your regards: click in the mail text, press Ctrl+A then Ctrl+V'); });
+          window.open(url, '_blank'); dl(); opened();
+        }; };
         // v11.63: Outlook on the laptop — always offered. The mail file opens in Outlook as a NEW mail (not a received one):
         // To / CC / subject / text / attachments all there and all editable; the text is exactly what was approved.
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn ok', 'data-qm-eml': '1', text: '📧 Open in Outlook (laptop app)' + (c.files.length ? ' — with attachments' : ''),
@@ -315,6 +358,16 @@
         api('POST', '/quote-mail/' + M.id + '/sent').then(function (k) { toast(k.message); done(); }).catch(function (x) { e.target.disabled = false; toast(x.message, true); });
       } }));
     }).catch(function (e) { info.innerHTML = ''; info.appendChild(el('div', { text: e.message })); btns.appendChild(el('button', { type: 'button', class: 'qm-btn', text: 'Close', onclick: done })); });
+  }
+  // v11.86: the Thanks & Regards block for one person (same as the server's)
+  function regardsFor(u) {
+    var co = '';
+    try { co = (document.querySelector('#qm-from') && window.__qmCompanyName) || ''; } catch (e) {}
+    return ['Thanks & Regards,', u.name, u.designation, u.phone ? 'Mobile: ' + u.phone : '', u.email ? 'E-mail: ' + u.email : '', window.__qmCompanyName || ''].filter(function (l) { return l && String(l).trim(); }).join('\n');
+  }
+  function withRegards(body, reg) {
+    var m = /^\s*thanks\s*&\s*regards[\s\S]*$/im.exec(body || '');
+    return m ? body.slice(0, m.index).replace(/\s+$/, '') + '\n\n' + reg : String(body || '').replace(/\s+$/, '') + '\n\n' + reg;
   }
   // v11.80: the mail text as HTML with the company logo after the regards — pasted into Gmail / Outlook web
   function mailHtml(text, co) {
