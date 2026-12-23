@@ -159,7 +159,7 @@
         var dt = new Date(y, m - 1, i);
         head.push(el('th', { class: dt.getDay() === 0 ? 'sun' : null, title: dt.toLocaleDateString('en-IN', { weekday: 'long' }), text: String(i) }));
       }
-      ['P', '½', 'A', 'Wage', 'Earned', 'Paid', 'Balance', ''].forEach(function (h) { head.push(el('th', { text: h })); });
+      ['P', '½', 'A', 'Wage', 'Earned', 'Paid', 'Balance', ''].forEach(function (h) { head.push(el('th', { text: h, 'data-oh-col': h === 'Earned' ? 'earned' : null })); });
       var tb = el('tbody');
       d.people.forEach(function (p) {
         var tr = el('tr', { 'data-oh-reg': p.id }, [el('td', { class: 'nm', title: p.name, text: p.name })]);
@@ -194,7 +194,11 @@
       var regw = el('div', { class: 'oh-regw', id: 'oh-regw' }, [el('table', { class: 'oh-reg', id: 'oh-reg' }, [el('thead', {}, [el('tr', {}, head)]), tb, foot])]);
       body.appendChild(regw);
       // open at today's column with the wages in view (the days before scroll back to the left)
-      setTimeout(function () { regw.scrollLeft = regw.scrollWidth; }, 0);
+      // (on a phone: Earned · Paid · Balance right after the name)
+      setTimeout(function () {
+        var e = regw.querySelector('[data-oh-col="earned"]'), n = regw.querySelector('th.nm');
+        regw.scrollLeft = e && n ? e.offsetLeft - n.offsetWidth : regw.scrollWidth;
+      }, 0);
     }
 
     function calcText(p) {

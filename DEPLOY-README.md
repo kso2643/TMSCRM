@@ -1,3 +1,9 @@
+# Update — 23 Dec (3): Office cleaners month table on phones
+
+**Upload:** `crm/` only (or the whole zip), then press **Ctrl+Shift+R** once. No database changes.
+
+- On a phone, the "Office cleaners & helpers" month table now opens showing **Name · Earned · Paid · Balance** together. Swipe left for the Pay / Edit buttons, or right for the days. On a computer it still opens on today and the wages.
+
 # Update — 23 Dec (2): Office cleaners in Attendance with daily / monthly wages, stationery inside Stock
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Three new tables (`OfficeHelper`, `OfficeHelperDay`, `OfficeHelperPay`) are made by themselves the first time the Attendance page opens.
