@@ -1,3 +1,20 @@
+# Update — 23 Dec: Office stationery page (stock with + and −)
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. The two new tables (`StationeryItem`, `StationeryMove`) are made by themselves the first time the page opens.
+
+## Office stationery
+- New menu item **Operations → Office stationery** (page `/stationery/`), shown on every page's side menu.
+- Each item (pen, A4 paper, toner, files, tea / coffee…) shows its stock in big numbers with a red **−** and a green **+** button.
+  - **−** = you took something. Type how many (quick buttons 1, 2, 5, 10…) and, if you like, what for. Stock can't go below 0, and − is greyed out when nothing is left.
+  - **+** = new stock came in. You can note the bill no. / shop.
+- **Add item** sets the name, category, unit (Nos / box / ream / pkt), opening stock and a "keep at least" number.
+- Tiles at the top show **All items**, **Low — order soon** (at or below the "keep at least" number) and **Out of stock**; press a tile to see only those. There's also a search box and a category filter.
+- **History** shows every + and −: when, how many, how many were left, who did it and the note. The "Latest stock changes" table under the list shows the newest 300 changes from all items.
+
+## Who can do what
+- Admin, Super admin, Manager and Accounts: add, edit and delete items, and both **+** and **−**.
+- Everyone else (sales, engineers…): can see the stock and press **−** when they take something; no + and no Add.
+
 # Update — 22 Dec: Back buttons and phones, quotation mail "Regards from", Call / Visit rules in Meetings
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.

@@ -102,6 +102,7 @@ require __DIR__ . '/controllers/VendorController.php';
 require __DIR__ . '/controllers/RegularItemController.php';
 require __DIR__ . '/controllers/PurchaseOrderController.php';
 require __DIR__ . '/controllers/AutoPoController.php';
+require __DIR__ . '/controllers/StationeryController.php';
 require __DIR__ . '/controllers/MdDeskController.php';
 require __DIR__ . '/controllers/AccountsController.php';
 require __DIR__ . '/controllers/AgeingController.php';
@@ -617,6 +618,19 @@ try {
             $method === 'GET'    && $c1 !== '' && $c2 === ''    => $ctrl->show($c1),
             $method === 'PUT'    && $c1 !== '' && $c2 === ''    => $ctrl->update($c1),
             $method === 'DELETE' && $c1 !== '' && $c2 === ''    => $ctrl->delete($c1),
+            default => sendError('Route not found', 404),
+        };
+    }
+    elseif ($c0 === 'stationery') {
+        $ctrl = new StationeryController();
+        match (true) {
+            $method === 'GET'    && $c1 === ''        => $ctrl->index(),
+            $method === 'GET'    && $c1 === 'moves'   => $ctrl->moves(null),
+            $method === 'POST'   && $c1 === ''        => $ctrl->create(),
+            $method === 'POST'   && $c1 !== '' && $c2 === 'adjust' => $ctrl->adjust($c1),
+            $method === 'GET'    && $c1 !== '' && $c2 === 'moves'  => $ctrl->moves($c1),
+            $method === 'PUT'    && $c1 !== '' && $c2 === ''       => $ctrl->update($c1),
+            $method === 'DELETE' && $c1 !== '' && $c2 === ''       => $ctrl->delete($c1),
             default => sendError('Route not found', 404),
         };
     }
