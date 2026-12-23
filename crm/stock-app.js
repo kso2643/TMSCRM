@@ -179,7 +179,7 @@
   var pend = null, pendTab = 'PENDING', dups = [], cat = null, catQ = '', catBrand = '', catMissing = false;   // v11.73
   var keyReg = null, keyLowByCode = {};   // v11.78: key customers' regular items (from Supplied master)
   var picked = {};   // v11.79: stock id → item, ticked in the list
-  try { if (localStorage.getItem('crm_stock_view') === 'brands') view = 'brands'; } catch (e) {}
+  try { var sv = (new URLSearchParams(location.search)).get('view') || localStorage.getItem('crm_stock_view'); if (sv === 'brands' || sv === 'office') view = sv; } catch (e) {}
 
   function field(label, input, req, wide) {
     return el('div', { class: 'st-f' + (wide ? ' wide' : '') }, [el('label', {}, [label, req ? el('i', { text: ' *' }) : null]), input]);
@@ -638,8 +638,16 @@
         ])
       ]),
       pendingPanel(), dupPanel(), checkBar(), remindBar(), keyLowPanel(), tiles(), viewTabs(),
-      view === 'brands' ? brandView() : view === 'desc' ? descView() : el('div', {}, [filters(), el('div', { class: 'st-card', id: 'st-list' }, [table()])])
+      view === 'brands' ? brandView() : view === 'desc' ? descView() : view === 'office' ? officeView() : el('div', {}, [filters(), el('div', { class: 'st-card', id: 'st-list' }, [table()])])
     ]));
+  }
+
+  // ── Office stationery (pens, paper, toner…) — same list as /stationery/ ──
+  function officeView() {
+    var box = el('div', { id: 'st-office' });
+    if (window.StationeryPage) window.StationeryPage.mountPage(box);
+    else box.appendChild(el('div', { class: 'st-empty', text: 'Office stationery could not load — open it from the menu.' }));
+    return box;
   }
 
   // ── All items / Brand-wise switch ────────────────────────────────────
@@ -651,7 +659,7 @@
         if (key === 'brands' && !brands) loadBrands(); else if (key === 'desc') loadCatalogue(); else render();
       } });
     }
-    return el('div', { class: 'st-vtabs' }, [tab('items', 'All items'), tab('brands', 'Brand-wise'), tab('desc', '📖 Code & description'),
+    return el('div', { class: 'st-vtabs' }, [tab('items', 'All items'), tab('brands', 'Brand-wise'), tab('desc', '📖 Code & description'), tab('office', '🖊 Office stationery'),
       view === 'brands' || view === 'desc' ? el('button', { class: 'st-btn sm', id: 'st-brand-xlsx', style: 'margin-left:auto', text: '⬇ Brand-wise Excel', onclick: function () {
         download('/products/stock/brands/export', 'stock-brand-wise.xlsx').catch(function (e) { toast(e.message, 'err'); }); } }) : null]);
   }

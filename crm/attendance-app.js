@@ -557,6 +557,8 @@
       el('div', { 'data-hist': '1' })
     ]);
     root.appendChild(histBox);
+    // office cleaners / helpers who don't log in (office-staff-app.js) — managers only
+    if (window.OfficeStaff && window.OfficeStaff.allowed()) root.insertBefore(window.OfficeStaff.card(), histBox);
     content.appendChild(root);
     load(); loadRequests();
     timer = setInterval(function () {

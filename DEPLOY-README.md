@@ -1,3 +1,23 @@
+# Update — 23 Dec (2): Office cleaners in Attendance with daily / monthly wages, stationery inside Stock
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. Three new tables (`OfficeHelper`, `OfficeHelperDay`, `OfficeHelperPay`) are made by themselves the first time the Attendance page opens.
+
+## 1. Office cleaners & helpers (Attendance page)
+- A new **"Office cleaners & helpers"** box on the Attendance page, for people who work in the office but don't log in (cleaner, office boy, security…). Only Super admin, Admin, Manager and Accounts see it.
+- **＋ Add person:** name, phone, work, **Daily wage** or **Monthly wage**, the amount, and the joining date (today unless you change it).
+- **Mark attendance:** pick the date (today to start with) and press **Present**, **½ Half** or **Absent** for each person. Press the same button again to clear it. Future days can't be marked.
+- **Month table:** each day of the month shows P / ½ / A. Tap a day to change it (blank → P → ½ → A → blank). It also shows Present, Half and Absent counts, the wage, **Earned**, **Paid** and **Balance**, with a total row. Pick another month at the top.
+- **How wages are worked out** (hover over Earned, or open Pay, to see the sum):
+  - Daily wage = wage × (days present + ½ for each half day).
+  - Monthly wage = month's wage ÷ days in the month × days paid. Days paid = days so far from the joining date, minus absent days and ½ for each half day.
+- **₹ Pay:** the amount fills in with the balance. Choose Salary or Advance, the date and a note. Payments are listed and can be removed. The balance updates.
+- **⬇ Excel:** downloads the month (each day, counts, earned, paid, balance) as a file Excel opens.
+- ✎ edits a person. Untick "Still working here" when someone leaves, to keep their history. 🗑 removes them completely.
+
+## 2. Office stationery inside the Stock page
+- The Stock page has a new tab, **🖊 Office stationery**, next to All items / Brand-wise / Code & description. It is the same list as the Office stationery page, with − and +, Add item, history, and low / out tiles. The page remembers the tab you were on.
+- The Office stationery menu item still works too.
+
 # Update — 23 Dec: Office stationery page (stock with + and −)
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. The two new tables (`StationeryItem`, `StationeryMove`) are made by themselves the first time the page opens.

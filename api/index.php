@@ -103,6 +103,7 @@ require __DIR__ . '/controllers/RegularItemController.php';
 require __DIR__ . '/controllers/PurchaseOrderController.php';
 require __DIR__ . '/controllers/AutoPoController.php';
 require __DIR__ . '/controllers/StationeryController.php';
+require __DIR__ . '/controllers/OfficeStaffController.php';
 require __DIR__ . '/controllers/MdDeskController.php';
 require __DIR__ . '/controllers/AccountsController.php';
 require __DIR__ . '/controllers/AgeingController.php';
@@ -618,6 +619,19 @@ try {
             $method === 'GET'    && $c1 !== '' && $c2 === ''    => $ctrl->show($c1),
             $method === 'PUT'    && $c1 !== '' && $c2 === ''    => $ctrl->update($c1),
             $method === 'DELETE' && $c1 !== '' && $c2 === ''    => $ctrl->delete($c1),
+            default => sendError('Route not found', 404),
+        };
+    }
+    elseif ($c0 === 'office-staff') {
+        $ctrl = new OfficeStaffController();
+        match (true) {
+            $method === 'GET'    && $c1 === ''                             => $ctrl->index(),
+            $method === 'POST'   && $c1 === ''                             => $ctrl->create(),
+            $method === 'DELETE' && $c1 === 'pay' && $c2 !== ''            => $ctrl->deletePay($c2),
+            $method === 'PUT'    && $c1 !== '' && $c2 === 'day'            => $ctrl->day($c1),
+            $method === 'POST'   && $c1 !== '' && $c2 === 'pay'            => $ctrl->pay($c1),
+            $method === 'PUT'    && $c1 !== '' && $c2 === ''               => $ctrl->update($c1),
+            $method === 'DELETE' && $c1 !== '' && $c2 === ''               => $ctrl->delete($c1),
             default => sendError('Route not found', 404),
         };
     }
