@@ -1,3 +1,10 @@
+# Update — 29 Dec (4): order items — quoted price shown like the quotation page
+
+**Upload:** `crm/` (or the whole zip), then press **Ctrl+Shift+R** once. No database changes.
+
+- **New / edit order:** each item has the same **"📄 Quoted before"** dropdown as the quotation page. It shows quotation no. · date · ₹list − discount% = ₹net, then *"✓ same as TMS/2025/0412-OLD"* or *"new price (last quoted ₹1,440)"*. An item with no price says *"Enter the price."* and its price box turns red when you press Create / Save.
+- **Saved order (opened from the list):** under every item it now shows what it was quoted at, for example *"📄 Quoted ₹1,440 (₹1,600 − 10%) in TMS/2025/0412-OLD · 5 Sept 2025 — order price ₹1,500, ₹60 more than quoted"* (or *"✓ same price"*, or *"Not quoted to this customer before"*). Price differences are easy to spot without opening Edit.
+
 # Update — 29 Dec (3): quotation items — prices quoted before, price required
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.
