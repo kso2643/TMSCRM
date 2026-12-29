@@ -1,3 +1,19 @@
+# Update — 29 Dec (3): quotation items — prices quoted before, price required
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.
+
+## Quotations — each item shows what it was quoted at before (TMS and APJ)
+- Under every item row there is now a **"📄 Quoted before"** dropdown. It lists each earlier quotation of that item code **to this customer**: quotation no. · date · list price − discount = net price. The quotation you are editing is left out.
+- **Empty price → filled by itself** with the latest quotation's list price and discount.
+- **Pick another quotation** from the dropdown to use its price and discount.
+- **The price stays editable.** The line then says *"new price (last quoted ₹1,600 − 10%)"*; when it matches, it says *"✓ same as TMS/2025/0412-OLD"*.
+- An item never quoted to this customer says *"Not quoted to this customer before"*.
+- **Price is required for every item:** Save stops with "Enter the price for every item — missing for item 2 (…)" and the empty price box is marked red. The server refuses it too. Empty spare lines are ignored.
+- Phones:
+  - the product suggestion list no longer runs off the side of the screen;
+  - the Total MOQ / Grand Total boxes wrap instead of being cut off;
+  - the "Quoted before" line sits at the end of each item.
+
 # Update — 29 Dec (2): trial analysis template with dropdowns, order prices from quotations, attendance on phones
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. One new column (`CustomerOrderItem.quotationNo`) is added by itself the first time the Orders page opens.

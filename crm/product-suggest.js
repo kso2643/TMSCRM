@@ -58,7 +58,10 @@
     var r = active.getBoundingClientRect();
     box.style.left = (window.scrollX + r.left) + 'px';
     box.style.top = (window.scrollY + r.bottom + 4) + 'px';
-    box.style.width = Math.max(420, r.width * 2) + 'px';
+    // v11.91: never wider than the screen, and pulled left so it fits (on a phone it ran 225 px off the edge)
+    var vw = document.documentElement.clientWidth, w = Math.min(Math.max(420, r.width * 2), vw - 16);
+    box.style.width = w + 'px'; box.style.minWidth = '0';
+    box.style.left = (window.scrollX + Math.max(8, Math.min(r.left, vw - w - 8))) + 'px';
   }
   function show(input, list) {
     if (!box) { box = document.createElement('div'); box.className = 'ps-box'; box.setAttribute('role', 'listbox'); document.body.appendChild(box); }

@@ -287,10 +287,27 @@ class QuotationController
     }
 
     // POST /api/quotations
+    /** v11.91: every item on a quotation needs its price (lines with nothing typed are ignored). */
+    private static function requireItemPrices($items): void
+    {
+        if (!is_array($items)) return;
+        $miss = [];
+        foreach ($items as $k => $i) {
+            if (!is_array($i)) continue;
+            $code = trim((string) ($i['itemCode'] ?? '')); $name = trim((string) ($i['productName'] ?? ($i['description'] ?? '')));
+            if ($code === '' && $name === '') continue;
+            $p = str_replace([',', '₹', ' '], '', (string) ($i['unitPrice'] ?? ''));
+            if ($p === '' || !is_numeric($p) || (float) $p <= 0) $miss[] = ($k + 1) . ' (' . ($code !== '' ? $code : mb_substr($name, 0, 30)) . ')';
+        }
+        if ($miss) sendError('Enter the price for every item — missing for item ' . implode(', ', array_slice($miss, 0, 5)) . (count($miss) > 5 ? ' …' : '') . '.', 400);
+    }
+
     public function create(): void
     {
         $auth = authenticate();
-        $id = $this->insertQuotation(request_body(), $auth);
+        $body = request_body();
+        self::requireItemPrices($body['items'] ?? []);
+        $id = $this->insertQuotation($body, $auth);
         $this->show($id);
     }
 
@@ -376,6 +393,7 @@ class QuotationController
         $s->execute([$id]);
         $existing = $s->fetch();
         if (!$existing) sendError('Quotation not found.', 404);
+        if (!empty($b['items'])) self::requireItemPrices($b['items']);
         if ($existing['approvalStatus'] === 'APPROVED')
             sendError('Cannot edit an approved quotation.', 400);
         self::ensureRevision();
