@@ -454,6 +454,7 @@ try {
             $method === 'GET'   && $c1 === 'item-suggest'                  => $ctrl->itemSuggest(),
             $method === 'GET'   && $c1 === 'quoted-prices'                 => $ctrl->quotedPrices(),
             $method === 'GET'   && $c1 === 'quote-items'                   => $ctrl->quoteItems(),
+            $method === 'GET'   && $c1 === 'item-quotes'                   => $ctrl->itemQuotes(),
             $method === 'POST'  && $c1 === 'bulk-delete'                   => $ctrl->bulkDelete(),
             $method === 'GET'   && $c1 === 'pending-supply'                => $ctrl->pendingSupply(),
             $method === 'POST'  && $c1 !== '' && $c2 === 'items' && $c3 === 'delete' => $ctrl->deleteItems($c1),

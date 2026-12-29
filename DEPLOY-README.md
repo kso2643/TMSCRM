@@ -1,3 +1,11 @@
+# Update — 29 Dec (7): order item search shows the quotation no. and customer
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.
+
+- Orders → New order → typing a product: each suggestion now has a line with **the quotation it was last quoted in**, for example *"📄 TMS/2025/0412-OLD · Aero Components Ltd · ₹1,600 − 10% = ₹1,440 · 5 Sept 2025"*. This works before a customer is chosen too: the latest quotation of that item to any customer is shown.
+- Once the customer is chosen, **their own** latest quotation is shown instead, in green, and its price is used when you pick the item. An item never quoted says *"Not in any quotation yet"*. When an item is in several quotations, the list says how many.
+- On a computer the suggestion list is wider, so this line fits on one row.
+
 # Update — 29 Dec (6): prices in the order item search, attendance calendar shows missing punch-outs
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.

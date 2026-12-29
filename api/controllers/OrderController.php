@@ -783,6 +783,40 @@ class OrderController
         sendSuccess(['items' => $out]);
     }
 
+    /**
+     * GET /api/orders/item-quotes?codes=A,B[&customerId=] — v11.93: for the product search on the order form —
+     * each item code's latest quotation (any customer, with the customer's name) and, when a customer is given,
+     * the latest quotation to that customer.
+     */
+    public function itemQuotes(): void
+    {
+        authenticate();
+        $cust = trim((string) qp('customerId', ''));
+        $codes = array_slice(array_values(array_unique(array_filter(array_map(fn($c) => strtoupper(trim($c)), explode(',', (string) qp('codes', '')))))), 0, 30);
+        $sql = "SELECT i.itemCode, i.unitPrice, i.discount, i.netPrice, q.quotationNumber, q.company, q.customerId, c.companyName,
+                       DATE(COALESCE(q.quotationDate, q.createdAt)) AS d
+                FROM `QuotationItem` i JOIN `Quotation` q ON q.id=i.quotationId LEFT JOIN `Customer` c ON c.id=q.customerId
+                WHERE UPPER(TRIM(i.itemCode))=? %s ORDER BY COALESCE(q.quotationDate, q.createdAt) DESC, q.createdAt DESC LIMIT 1";
+        $any = db()->prepare(sprintf($sql, ''));
+        $mine = db()->prepare(sprintf($sql, 'AND q.customerId=?'));
+        $cnt = db()->prepare("SELECT COUNT(DISTINCT q.id) FROM `QuotationItem` i JOIN `Quotation` q ON q.id=i.quotationId WHERE UPPER(TRIM(i.itemCode))=?");
+        $shape = function ($r) {
+            if (!$r) return null;
+            $net = (float) $r['netPrice'] > 0 ? (float) $r['netPrice'] : round((float) $r['unitPrice'] * (1 - (float) $r['discount'] / 100), 2);
+            return ['quotationNo' => $r['quotationNumber'], 'company' => $r['company'], 'customerId' => $r['customerId'], 'customer' => $r['companyName'],
+                    'date' => $r['d'], 'price' => $net, 'listPrice' => (float) $r['unitPrice'], 'discount' => (float) $r['discount']];
+        };
+        $out = [];
+        foreach ($codes as $code) {
+            $any->execute([$code]); $a = $shape($any->fetch() ?: null);
+            $m = null;
+            if ($cust !== '') { $mine->execute([$code, $cust]); $m = $shape($mine->fetch() ?: null); }
+            $cnt->execute([$code]);
+            $out[$code] = ['last' => $a, 'mine' => $m, 'quotes' => (int) $cnt->fetchColumn()];
+        }
+        sendSuccess(['items' => (object) $out]);
+    }
+
     public function quotedPrices(): void
     {
         authenticate();

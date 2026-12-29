@@ -151,6 +151,7 @@
       '.ox-line-quote{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;font-size:.76rem;margin-top:.45rem}.ox-q-l{font-weight:600;color:#334155}.dark .ox-q-l{color:#cbd5e1}',
       '.ox-q-sel{max-width:100%;border:1px solid #cbd5e1;border-radius:.45rem;padding:.25rem .4rem;font-size:.76rem;background:#fff;color:inherit;min-width:0}.dark .ox-q-sel{background:#0f172a;border-color:#334155}',
       '.ox-sugg-h{padding:.35rem .7rem;font-size:.72rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em;background:#f8fafc}.dark .ox-sugg-h{background:#0f172a}',
+      '.ox-sugg-q{font-size:.74rem;color:#475569;margin-top:.15rem;line-height:1.35}.ox-sugg-q b{color:#0f172a}.ox-sugg-q.mine{color:#15803d}.ox-sugg-q.mine b{color:#15803d}.ox-sugg-q.none,.ox-sugg-q.more{color:#94a3b8}.dark .ox-sugg-q{color:#94a3b8}.dark .ox-sugg-q b{color:#e2e8f0}',
       '.ox-sugg-p{margin-left:auto;font-size:.76rem;font-weight:700;color:#334155;white-space:nowrap}.ox-sugg-p.q{color:#15803d}.dark .ox-sugg-p{color:#cbd5e1}.ox-sugg-l{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}',
       'input.ox-miss{border-color:#dc2626!important;box-shadow:0 0 0 2px rgba(220,38,38,.15)!important}',
       '.ox-q-ok{color:#15803d;font-weight:600}.ox-q-chg{color:#b45309;font-weight:600}.ox-q-none{color:#64748b}.ox-q-need{color:#b91c1c;font-weight:600}',
@@ -182,6 +183,7 @@
       '.ox-f{display:block}.ox-f>span{display:block;font-size:.74rem;font-weight:600;color:#475569;margin-bottom:.25rem}.ox-f i{color:#dc2626;font-style:normal}.dark .ox-f>span{color:#94a3b8}',
       '.ox-amt{padding:.55rem .1rem;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums}.dark .ox-amt{color:#f1f5f9}',
       '.ox-rel{position:relative}.ox-sugg-box{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #cbd5e1;border-radius:.6rem;box-shadow:0 12px 30px -10px rgba(15,23,42,.3);max-height:300px;overflow:auto;padding:.25rem}',
+      '@media (min-width:700px){.ox-sugg-box{right:auto;width:max(100%,560px);max-height:380px}}',
       '.dark .ox-sugg-box{background:#0f172a;border-color:#334155}.ox-sugg{display:block;width:100%;text-align:left;padding:.45rem .6rem;border-radius:.45rem;background:none;border:0;cursor:pointer}.ox-sugg:hover{background:#f1f5f9}.dark .ox-sugg:hover{background:#1e293b}',
       '.ox-sugg-l{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;font-size:.84rem}.ox-sugg-d{font-size:.74rem;color:#64748b;margin-top:.1rem}',
       '.ox-chip{font-size:.66rem;font-weight:700;border-radius:999px;padding:.05rem .45rem;background:#e0e7ff;color:#3730a3}.ox-chip.g{background:#f1f5f9;color:#475569}.ox-chip.ok{background:#dcfce7;color:#166534}.ox-chip.no{background:#fee2e2;color:#991b1b}',
@@ -2067,16 +2069,26 @@
             // v11.92: products AND (once the customer is chosen) the items in this customer's quotations — each with its price
             var cust = state.customerId;
             Promise.all([
-              api('GET', '/products/search?q=' + encodeURIComponent(q)).then(function (r) { return (r.data && r.data.results) || []; }).catch(function () { return []; }),
+              api('GET', '/products/search?q=' + encodeURIComponent(q)).then(function (r) { return ((r.data && r.data.results) || []).slice(0, 8); }).catch(function () { return []; }),
               cust ? api('GET', '/orders/quote-items?customerId=' + encodeURIComponent(cust) + '&q=' + encodeURIComponent(q)).then(function (r) { return (r.data && r.data.items) || []; }).catch(function () { return []; }) : Promise.resolve([])
             ]).then(function (both) {
+              // v11.93: each product's latest quotation (no. + customer), and this customer's own
+              var codes = both[0].map(function (p) { return p.itemCode; }).filter(Boolean);
+              if (!codes.length) return both.concat([{}]);
+              return api('GET', '/orders/item-quotes?codes=' + encodeURIComponent(codes.join(',')) + (cust ? '&customerId=' + encodeURIComponent(cust) : ''))
+                .then(function (r) { return both.concat([(r.data && r.data.items) || {}]); }).catch(function () { return both.concat([{}]); });
+            }).then(function (both) {
               if (nameI.value.trim() !== q) return;
-              var results = both[0].slice(0, 8), quoted = both[1];
+              var results = both[0], quoted = both[1], iq = both[2] || {};
               var qByCode = {}; quoted.forEach(function (x) { if (x.itemCode) qByCode[String(x.itemCode).toUpperCase()] = x; });
               sugg.innerHTML = '';
               var prodCodes = {}; results.forEach(function (p) { prodCodes[String(p.itemCode).toUpperCase()] = 1; });
               var onlyQuoted = quoted.filter(function (x) { return !prodCodes[String(x.itemCode || '').toUpperCase()]; });
               function priceTag(x) { return el('span', { class: 'ox-sugg-p q', text: inr(x.price) + ' · ' + x.quotationNo }); }
+              function quoteInfo(x, mine) {   // 📄 TMS/2026/0012-RK · Aero Components Ltd · ₹1,600 − 10% = ₹1,440 · 5 Sept 2025
+                return el('div', { class: 'ox-sugg-q' + (mine ? ' mine' : ''), 'data-sugg-qinfo': '1' }, [
+                  '📄 ', el('b', { text: x.quotationNo }), ' · ' + (x.customer || '') + ' · ' + (x.discount ? inr(x.listPrice) + ' − ' + x.discount + '% = ' : '') + inr(x.price) + (x.date ? ' · ' + fmtDate(x.date) : '')]);
+              }
               if (!cust) sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'Choose the customer first to see the prices quoted to them' }));
               if (onlyQuoted.length) {
                 sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'From ' + (state.customerLabel || 'this customer') + '’s quotations' }));
@@ -2089,12 +2101,14 @@
                       sugg.hidden = true; render(); autoValue();
                     } }, [
                     el('div', { class: 'ox-sugg-l' }, [el('b', { text: x.itemCode || x.productName }), priceTag(x)]),
-                    el('div', { class: 'ox-sugg-d', text: [x.productName, x.discount ? 'list ' + inr(x.listPrice) + ' − ' + x.discount + '%' : '', fmtDate(x.date)].filter(Boolean).join(' · ') })]));
+                    el('div', { class: 'ox-sugg-d', text: x.productName || '' }),
+                    quoteInfo({ quotationNo: x.quotationNo, customer: state.customerLabel, price: x.price, listPrice: x.listPrice, discount: x.discount, date: x.date }, true)]));
                 });
               }
               if (results.length && onlyQuoted.length) sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'Products' }));
               results.forEach(function (p) {
-                var stk = p.stock, qx = qByCode[String(p.itemCode).toUpperCase()], list = Number(p.standardPrice) || 0;
+                var stk = p.stock, info = iq[String(p.itemCode).toUpperCase()] || {}, qx = qByCode[String(p.itemCode).toUpperCase()] || info.mine, list = Number(p.standardPrice) || 0;
+                var shown = info.mine || info.last;
                 sugg.appendChild(el('button', { type: 'button', class: 'ox-sugg', 'data-sugg': p.itemCode, onmousedown: function (e) { e.preventDefault(); },
                   onclick: function () {
                     it.productId = p.id; it.itemCode = p.itemCode; it.productName = p.productName; it.unit = p.unit || it.unit; it.category = p.category || null; it.brand = p.brand || null; it.stock = stk || null;
@@ -2106,7 +2120,9 @@
                   el('div', { class: 'ox-sugg-l' }, [el('b', { text: p.itemCode }), p.brand ? el('span', { class: 'ox-chip', text: p.brand }) : null, p.grade ? el('span', { class: 'ox-chip g', text: 'Grade ' + p.grade }) : null,
                     el('span', { class: 'ox-chip ' + (stk && stk.total > 0 ? 'ok' : 'no'), text: stk ? 'Stock ' + fmtQty(stk.total) : 'Not in stock list' }),
                     qx ? priceTag(qx) : el('span', { class: 'ox-sugg-p', text: list ? 'List ' + inr(list) : 'No price yet' })]),
-                  el('div', { class: 'ox-sugg-d', text: [p.specification, p.productName].filter(Boolean).join(' · ') })]));
+                  el('div', { class: 'ox-sugg-d', text: [p.specification, p.productName].filter(Boolean).join(' · ') }),
+                  shown ? quoteInfo(shown, !!info.mine) : el('div', { class: 'ox-sugg-q none', text: '📄 Not in any quotation yet' }),
+                  info.quotes > 1 ? el('div', { class: 'ox-sugg-q more', text: 'quoted in ' + info.quotes + ' quotations — the latest' + (info.mine ? ' to this customer' : '') + ' is shown' }) : null]));
               });
               if (!results.length && !onlyQuoted.length) sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'Nothing found — keep typing to add it as a new product' }));
               sugg.hidden = false;
