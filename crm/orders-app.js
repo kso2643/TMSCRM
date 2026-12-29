@@ -150,6 +150,8 @@
       '.ox-line-stock{display:block;font-size:.72rem;margin-top:.2rem}',
       '.ox-line-quote{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;font-size:.76rem;margin-top:.45rem}.ox-q-l{font-weight:600;color:#334155}.dark .ox-q-l{color:#cbd5e1}',
       '.ox-q-sel{max-width:100%;border:1px solid #cbd5e1;border-radius:.45rem;padding:.25rem .4rem;font-size:.76rem;background:#fff;color:inherit;min-width:0}.dark .ox-q-sel{background:#0f172a;border-color:#334155}',
+      '.ox-sugg-h{padding:.35rem .7rem;font-size:.72rem;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em;background:#f8fafc}.dark .ox-sugg-h{background:#0f172a}',
+      '.ox-sugg-p{margin-left:auto;font-size:.76rem;font-weight:700;color:#334155;white-space:nowrap}.ox-sugg-p.q{color:#15803d}.dark .ox-sugg-p{color:#cbd5e1}.ox-sugg-l{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}',
       'input.ox-miss{border-color:#dc2626!important;box-shadow:0 0 0 2px rgba(220,38,38,.15)!important}',
       '.ox-q-ok{color:#15803d;font-weight:600}.ox-q-chg{color:#b45309;font-weight:600}.ox-q-none{color:#64748b}.ox-q-need{color:#b91c1c;font-weight:600}',
       '.ox-po-prev{border:1px solid #e2e8f0;border-radius:.6rem;overflow:hidden;background:#f8fafc}.ox-po-prev iframe{width:100%;height:520px;border:0;display:block}.ox-po-prev img{max-width:100%;display:block;margin:0 auto}',
@@ -2062,23 +2064,53 @@
           var q = nameI.value.trim();
           if (q.length < 2) { sugg.hidden = true; return; }
           t = setTimeout(function () {
-            api('GET', '/products/search?q=' + encodeURIComponent(q)).then(function (res) {
-              var results = ((res.data && res.data.results) || []).slice(0, 8);
-              sugg.innerHTML = ''; sugg.hidden = !results.length;
+            // v11.92: products AND (once the customer is chosen) the items in this customer's quotations — each with its price
+            var cust = state.customerId;
+            Promise.all([
+              api('GET', '/products/search?q=' + encodeURIComponent(q)).then(function (r) { return (r.data && r.data.results) || []; }).catch(function () { return []; }),
+              cust ? api('GET', '/orders/quote-items?customerId=' + encodeURIComponent(cust) + '&q=' + encodeURIComponent(q)).then(function (r) { return (r.data && r.data.items) || []; }).catch(function () { return []; }) : Promise.resolve([])
+            ]).then(function (both) {
+              if (nameI.value.trim() !== q) return;
+              var results = both[0].slice(0, 8), quoted = both[1];
+              var qByCode = {}; quoted.forEach(function (x) { if (x.itemCode) qByCode[String(x.itemCode).toUpperCase()] = x; });
+              sugg.innerHTML = '';
+              var prodCodes = {}; results.forEach(function (p) { prodCodes[String(p.itemCode).toUpperCase()] = 1; });
+              var onlyQuoted = quoted.filter(function (x) { return !prodCodes[String(x.itemCode || '').toUpperCase()]; });
+              function priceTag(x) { return el('span', { class: 'ox-sugg-p q', text: inr(x.price) + ' · ' + x.quotationNo }); }
+              if (!cust) sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'Choose the customer first to see the prices quoted to them' }));
+              if (onlyQuoted.length) {
+                sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'From ' + (state.customerLabel || 'this customer') + '’s quotations' }));
+                onlyQuoted.forEach(function (x) {
+                  sugg.appendChild(el('button', { type: 'button', class: 'ox-sugg', 'data-sugg': x.itemCode || x.productName, 'data-sugg-quoted': '1', onmousedown: function (e) { e.preventDefault(); },
+                    onclick: function () {
+                      it.productId = x.productId || null; it.itemCode = x.itemCode || 'MANUAL'; it.productName = x.productName || x.itemCode; it.unit = x.unit || it.unit; it.stock = undefined;
+                      if (!it.quantity) it.quantity = 1;
+                      it.unitPrice = x.price; it.quotationNo = x.quotationNo; it._priceFromProduct = false;
+                      sugg.hidden = true; render(); autoValue();
+                    } }, [
+                    el('div', { class: 'ox-sugg-l' }, [el('b', { text: x.itemCode || x.productName }), priceTag(x)]),
+                    el('div', { class: 'ox-sugg-d', text: [x.productName, x.discount ? 'list ' + inr(x.listPrice) + ' − ' + x.discount + '%' : '', fmtDate(x.date)].filter(Boolean).join(' · ') })]));
+                });
+              }
+              if (results.length && onlyQuoted.length) sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'Products' }));
               results.forEach(function (p) {
-                var stk = p.stock;
+                var stk = p.stock, qx = qByCode[String(p.itemCode).toUpperCase()], list = Number(p.standardPrice) || 0;
                 sugg.appendChild(el('button', { type: 'button', class: 'ox-sugg', 'data-sugg': p.itemCode, onmousedown: function (e) { e.preventDefault(); },
                   onclick: function () {
                     it.productId = p.id; it.itemCode = p.itemCode; it.productName = p.productName; it.unit = p.unit || it.unit; it.category = p.category || null; it.brand = p.brand || null; it.stock = stk || null;
                     if (!it.quantity) it.quantity = 1;
-                    if ((it.unitPrice == null || it.unitPrice === '' || it._priceFromProduct) && p.price) { it.unitPrice = Number(p.price); it._priceFromProduct = true; }   // the quoted price replaces this when there is one
+                    if (qx) { it.unitPrice = qx.price; it.quotationNo = qx.quotationNo; it._priceFromProduct = false; }
+                    else if ((it.unitPrice == null || it.unitPrice === '' || it._priceFromProduct) && list) { it.unitPrice = list; it._priceFromProduct = true; it.quotationNo = null; }   // the quoted price replaces this when there is one
                     sugg.hidden = true; render(); autoValue();
                   } }, [
                   el('div', { class: 'ox-sugg-l' }, [el('b', { text: p.itemCode }), p.brand ? el('span', { class: 'ox-chip', text: p.brand }) : null, p.grade ? el('span', { class: 'ox-chip g', text: 'Grade ' + p.grade }) : null,
-                    el('span', { class: 'ox-chip ' + (stk && stk.total > 0 ? 'ok' : 'no'), text: stk ? 'Stock ' + fmtQty(stk.total) : 'Not in stock list' })]),
+                    el('span', { class: 'ox-chip ' + (stk && stk.total > 0 ? 'ok' : 'no'), text: stk ? 'Stock ' + fmtQty(stk.total) : 'Not in stock list' }),
+                    qx ? priceTag(qx) : el('span', { class: 'ox-sugg-p', text: list ? 'List ' + inr(list) : 'No price yet' })]),
                   el('div', { class: 'ox-sugg-d', text: [p.specification, p.productName].filter(Boolean).join(' · ') })]));
               });
-            }).catch(function () {});
+              if (!results.length && !onlyQuoted.length) sugg.appendChild(el('div', { class: 'ox-sugg-h', text: 'Nothing found — keep typing to add it as a new product' }));
+              sugg.hidden = false;
+            });
           }, 250);
         });
         nameI.addEventListener('blur', function () { setTimeout(function () { sugg.hidden = true; }, 150); });

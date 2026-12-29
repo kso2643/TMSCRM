@@ -44,7 +44,8 @@
       '.ac-leg{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;color:#64748b}.ac-leg i{display:inline-block;width:22px;height:16px;line-height:16px;text-align:center;font-style:normal;font-weight:700;border-radius:3px;margin-right:4px;font-size:10px}' +
       '.ac-m{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.ac-m .ac-h{font-size:11px;font-weight:600;color:#64748b;text-align:center}' +
       '.ac-d{min-height:64px;border-radius:8px;padding:4px 6px;font-size:11px;border:1px solid rgba(148,163,184,.25)}.ac-d b{font-size:12px}' +
-      '.ac-d .ac-s{display:block;font-weight:700;margin-top:2px}.ac-d small{display:block;opacity:.85}' +
+      '.ac-d .ac-s{display:block;font-weight:700;margin-top:2px}.ac-d small{display:block;opacity:.85}.ac-d small.ac-noout{color:#b45309;font-weight:700;opacity:1}' +
+      '.ac-d[data-ac="-"]{color:#94a3b8!important;border-style:dashed}.ac-c.ac-no{box-shadow:inset 0 -3px 0 #f59e0b}' +
       '@media (max-width:640px){.ac-d{min-height:52px;padding:3px}.ac-d small{display:none}}' +
       '@media print{.ac-wrap{max-height:none;overflow:visible}}' }));
   }
@@ -54,7 +55,7 @@
   function tip(name, y, m, x) {
     var c = C[x.c] || C[''];
     return [name, new Date(y, m - 1, x.d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }), x.note || c[1],
-      x.in ? 'In ' + x.in + (x.out ? ' · Out ' + x.out : '') : '', x.hrs != null ? x.hrs + ' h' : ''].filter(Boolean).join('\n');
+      x.in ? 'In ' + x.in + (x.out ? ' · Out ' + x.out : '') : '', x.noOut ? '⚠ No punch-out' : '', x.hrs != null ? x.hrs + ' h' : ''].filter(Boolean).join('\n');
   }
 
   /* ── everyone × days ── */
@@ -84,7 +85,7 @@
         var tds = [el('td', { class: 'ac-nm' }, [el('div', { text: u.name }), el('div', { style: 'font-weight:400;font-size:10px;color:#94a3b8', text: [u.code, u.department].filter(Boolean).join(' · ') })])];
         u.days.forEach(function (x) {
           var c = C[x.c] || C[''], date = iso(d.year, d.month, x.d);
-          tds.push(el('td', { class: (x.c === 'S' ? 'ac-sun ' : '') + (date === d.today ? 'ac-today' : '') }, [el('span', { class: 'ac-c', 'data-ac': x.c || '-', 'data-day': date, 'data-user': u.id, title: tip(u.name, d.year, d.month, x),
+          tds.push(el('td', { class: (x.c === 'S' ? 'ac-sun ' : '') + (date === d.today ? 'ac-today' : '') }, [el('span', { class: 'ac-c' + (x.noOut ? ' ac-no' : ''), 'data-ac': x.c || '-', 'data-day': date, 'data-user': u.id, title: tip(u.name, d.year, d.month, x),
             style: 'background:' + c[2] + ';color:' + c[3], text: c[0], onclick: function () { if (o.onDay && x.c !== 'F') o.onDay(date, u.id); } })]));
         });
         var t = u.totals;
@@ -132,11 +133,13 @@
         u.days.forEach(function (x) {
           var c = C[x.c] || C[''], date = iso(d.year, d.month, x.d);
           grid.appendChild(el('div', { class: 'ac-d' + (date === d.today ? ' ac-today' : ''), 'data-day': date, 'data-ac': x.c || '-', title: tip(u.name, d.year, d.month, x), style: 'background:' + (x.c === 'F' || !x.c ? 'transparent' : c[2]) + ';color:' + c[3] }, [
-            el('b', { text: String(x.d) }), el('span', { class: 'ac-s', text: x.c === 'F' || !x.c ? '' : (x.note || c[1]) }),
-            x.in ? el('small', { text: x.in + (x.out ? '–' + x.out : '') + (x.hrs != null ? ' · ' + x.hrs + 'h' : '') }) : null]));
+            el('b', { text: String(x.d) }), el('span', { class: 'ac-s', text: x.c === 'F' ? '' : !x.c ? 'Before joining' : (x.note || c[1]) }),
+            x.in ? el('small', { text: x.in + (x.out ? '–' + x.out : '') + (x.hrs != null ? ' · ' + x.hrs + 'h' : '') }) : null,
+            x.noOut ? el('small', { class: 'ac-noout', text: '⚠ no punch-out' }) : null]));
         });
         var t = u.totals;
-        [['Present', t.P, '#166534', '#dcfce7'], ['Half days', t.H, '#92400e', '#fef3c7'], ['Absent', t.A, '#b91c1c', '#fee2e2'], ['Leave', t.L, '#1e40af', '#dbeafe'], ['Not marked', t.NM, '#c2410c', '#fff7ed'], ['Hours', t.hours, '#334155', '#f1f5f9']].forEach(function (c) {
+        [['Present', t.P, '#166534', '#dcfce7'], ['Half days', t.H, '#92400e', '#fef3c7'], ['Absent', t.A, '#b91c1c', '#fee2e2'], ['Leave', t.L, '#1e40af', '#dbeafe'], ['Not marked', t.NM, '#c2410c', '#fff7ed']]
+          .concat(t.NO ? [['No punch-out', t.NO, '#b45309', '#fef3c7']] : []).concat([[t.NO ? 'Hours (punched-out days)' : 'Hours', t.hours, '#334155', '#f1f5f9']]).forEach(function (c) {
           chips.appendChild(el('span', { style: 'padding:2px 8px;border-radius:999px;font-weight:600;background:' + c[3] + ';color:' + c[2], text: c[0] + ' ' + c[1] }));
         });
       }).catch(function (e) { grid.innerHTML = ''; grid.appendChild(el('div', { style: 'grid-column:1/-1;color:#b91c1c', class: 'text-sm', text: e.message })); });

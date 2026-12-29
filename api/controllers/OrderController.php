@@ -754,6 +754,35 @@ class OrderController
      * v11.90: for each order line, the prices it was quoted at to this customer — newest first, with the quotation no.
      * Price = the net price after discount (what the customer was offered).
      */
+    /**
+     * GET /api/orders/quote-items?customerId=&q=  — v11.92: items in this customer's quotations whose code or name
+     * matches, newest quote first (one line per item code), with the quoted net price and quotation no.
+     */
+    public function quoteItems(): void
+    {
+        authenticate();
+        $cust = trim((string) qp('customerId', '')); $q = trim((string) qp('q', ''));
+        if ($cust === '' || mb_strlen($q) < 2) sendSuccess(['items' => []]);
+        $like = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $q) . '%';
+        $s = db()->prepare("SELECT i.productId, i.itemCode, i.productName, i.description, i.unit, i.unitPrice, i.discount, i.netPrice,
+                q.quotationNumber, DATE(COALESCE(q.quotationDate, q.createdAt)) AS d, q.supersededById
+            FROM `QuotationItem` i JOIN `Quotation` q ON q.id=i.quotationId
+            WHERE q.customerId=? AND (i.itemCode LIKE ? OR i.productName LIKE ? OR i.description LIKE ?)
+            ORDER BY COALESCE(q.quotationDate, q.createdAt) DESC, q.createdAt DESC LIMIT 200");
+        $s->execute([$cust, $like, $like, $like]);
+        $out = []; $seen = [];
+        foreach ($s->fetchAll() as $r) {
+            $k = strtoupper(trim((string) $r['itemCode'])) ?: strtoupper(trim((string) $r['productName']));
+            if ($k === '' || isset($seen[$k])) continue;
+            $seen[$k] = 1;
+            $net = (float) $r['netPrice'] > 0 ? (float) $r['netPrice'] : round((float) $r['unitPrice'] * (1 - (float) $r['discount'] / 100), 2);
+            $out[] = ['productId' => $r['productId'], 'itemCode' => $r['itemCode'], 'productName' => $r['productName'] ?: $r['description'], 'unit' => $r['unit'],
+                      'price' => $net, 'listPrice' => (float) $r['unitPrice'], 'discount' => (float) $r['discount'], 'quotationNo' => $r['quotationNumber'], 'date' => $r['d']];
+            if (count($out) >= 10) break;
+        }
+        sendSuccess(['items' => $out]);
+    }
+
     public function quotedPrices(): void
     {
         authenticate();

@@ -375,7 +375,7 @@ class AttendanceController
         $LBL = ['CASUAL' => 'Casual leave', 'SICK' => 'Sick leave', 'PERSONAL' => 'Personal leave', 'HALF_DAY' => 'Half day', 'EARNED' => 'Earned leave'];
         $out = [];
         foreach ($users as $u) {
-            $days = []; $t = ['P' => 0, 'H' => 0, 'A' => 0, 'L' => 0, 'NM' => 0, 'hours' => 0.0];
+            $days = []; $t = ['P' => 0, 'H' => 0, 'A' => 0, 'L' => 0, 'NM' => 0, 'NO' => 0, 'hours' => 0.0];
             $join = !empty($u['dateOfJoining']) ? substr($u['dateOfJoining'], 0, 10) : null;
             for ($i = 1; $i <= $n; $i++) {
                 $d = sprintf('%04d-%02d-%02d', $y, $m, $i); $r = $att[$u['id']][$d] ?? null; $l = $lv[$u['id']][$d] ?? null;
@@ -392,10 +392,13 @@ class AttendanceController
                 elseif ($join && $d < $join) $c = '';
                 else $c = 'NM';
                 if ($c === 'F' && $sun) $c = 'S';
+                // v11.92: a past day punched in but never punched out (shown so the missing punch-out is seen)
+                $noOut = ($c === 'P' || $c === 'PM') && $r && $r['checkIn'] && !$r['checkOut'] && $d < $today;
+                if ($noOut) $t['NO']++;
                 if ($c === 'P' || $c === 'PM') $t['P']++; elseif ($c === 'H') $t['H']++; elseif ($c === 'A') $t['A']++; elseif ($c === 'L') $t['L']++; elseif ($c === 'NM') $t['NM']++;
                 if ($r && $r['workingHours'] !== null) $t['hours'] += (float) $r['workingHours'];
                 $days[] = ['d' => $i, 'c' => $c, 'in' => $r && $r['checkIn'] ? substr($r['checkIn'], 11, 5) : null, 'out' => $r && $r['checkOut'] ? substr($r['checkOut'], 11, 5) : null,
-                           'hrs' => $r && $r['workingHours'] !== null ? (float) $r['workingHours'] : null, 'note' => $note];
+                           'hrs' => $r && $r['workingHours'] !== null ? (float) $r['workingHours'] : null, 'note' => $note, 'noOut' => $noOut];
             }
             $t['hours'] = round($t['hours'], 1);
             $out[] = ['id' => $u['id'], 'name' => $u['name'], 'role' => $u['role'], 'department' => $u['department'], 'code' => $u['employeeCode'] ?? null, 'days' => $days, 'totals' => $t];

@@ -1,3 +1,19 @@
+# Update — 29 Dec (6): prices in the order item search, attendance calendar shows missing punch-outs
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.
+
+## 1. Attendance calendar
+- **Past days with a punch-in but no punch-out** now show **"⚠ no punch-out"** (before, only the in-time was shown, so the day looked complete). The month's totals show **"No punch-out N"**. The hours total is labelled **"Hours (punched-out days)"**, because a day without punch-out has no hours. In the all-employees calendar these days have an amber line.
+- **Days before the joining date** say **"Before joining"** (they were blank). If that day is wrong for someone, correct the person's *date of joining* on the Users page.
+
+## 2. Orders → New order → item search shows prices
+- As you type a product (for example "WNM"), each suggestion now shows its price:
+  - **green "₹1,440 · TMS/2025/0412-OLD"**: the price quoted to this customer, with the quotation no.;
+  - otherwise **"List ₹320"** (the product's list price) or *"No price yet"*.
+- Once the customer is chosen, items that are **only in that customer's quotations** (not in Products) are listed too, under *"From <customer>'s quotations"*.
+- Before a customer is chosen, the list says *"Choose the customer first to see the prices quoted to them"*.
+- Picking a suggestion fills the item, code and price (the quoted price, or the list price when there is no quotation). The price can still be changed.
+
 # Update — 29 Dec (5): order value follows the quoted prices
 
 **Upload:** `crm/` (or the whole zip), then press **Ctrl+Shift+R** once. No database changes.
