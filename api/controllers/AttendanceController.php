@@ -349,6 +349,7 @@ class AttendanceController
         $from = sprintf('%04d-%02d-01', $y, $m); $n = (int) date('t', strtotime($from));
         $to = date('Y-m-d', strtotime("$from +1 month")); $today = date('Y-m-d');
         $only = $isAdmin ? (string) qp('userId', '') : $auth['id'];
+        if (qp('mine')) $only = $auth['id'];   // v11.94: "My attendance" — the signed-in person, admins too
         if ($only !== '') {
             // one person (themselves, or the one an admin picked) — shown even if made inactive later
             $sql = "SELECT id, name, role, department, employeeCode, dateOfJoining FROM `User` WHERE id=?";

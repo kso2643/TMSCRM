@@ -28,6 +28,7 @@
     return n;
   }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function myId() { try { var u = JSON.parse(localStorage.getItem('crm_user') || 'null'); return u && u.id ? String(u.id) : ''; } catch (e) { return ''; } }
   function iso(y, m, d) { return y + '-' + pad(m) + '-' + pad(d); }
   function css() {
     if (document.getElementById('attcal-css')) return;
@@ -125,7 +126,9 @@
       var grid = el('div', { class: 'ac-m p-4', id: 'acm-grid' }, [el('div', { class: 'text-sm text-muted', style: 'grid-column:1/-1', text: 'Loading…' })]);
       box.appendChild(grid);
       box.appendChild(el('div', { class: 'px-5 pb-4' }, [legend(['P', 'PM', 'H', 'A', 'L', 'LP', 'NM', 'S'])]));
-      get('/attendance/calendar?month=' + m + '&year=' + y + (opt && opt.userId ? '&userId=' + encodeURIComponent(opt.userId) : '')).then(function (j) {
+      // v11.94: "My attendance" is always the signed-in person's own month (for an admin it used to show the first person in the list)
+      var who = (opt && opt.userId) || myId();
+      get('/attendance/calendar?month=' + m + '&year=' + y + (who ? '&userId=' + encodeURIComponent(who) : '&mine=1')).then(function (j) {
         var d = j.data, u = d.users[0]; grid.innerHTML = '';
         WD.forEach(function (w, i) { grid.appendChild(el('div', { class: 'ac-h', text: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] })); });
         if (!u) { grid.appendChild(el('div', { style: 'grid-column:1/-1', class: 'text-sm text-muted', text: 'No attendance.' })); return; }

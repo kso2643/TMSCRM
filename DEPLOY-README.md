@@ -1,3 +1,10 @@
+# Update — 29 Dec (8): "My attendance" shows your own attendance (admins too)
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.
+
+- **Bug fixed:** for a Super Admin / Admin / Manager, the **My attendance calendar** showed the attendance of the **first person in the employee list**, not their own. That person's present days and missing punch-outs looked like yours. It now always shows the signed-in person's own days: your punch-ins, punch-outs, leave and today.
+- Nothing else changes: **All employees** still shows everyone, and sales staff always saw their own.
+
 # Update — 29 Dec (7): order item search shows the quotation no. and customer
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.
