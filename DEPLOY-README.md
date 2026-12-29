@@ -1,3 +1,9 @@
+# Update — 29 Dec (5): order value follows the quoted prices
+
+**Upload:** `crm/` (or the whole zip), then press **Ctrl+Shift+R** once. No database changes.
+
+- New order: when the item prices are filled from the customer's quotations, **Order value** is now filled in too (it stayed empty before; it only followed prices typed by hand). A value you typed yourself is never changed.
+
 # Update — 29 Dec (4): order items — quoted price shown like the quotation page
 
 **Upload:** `crm/` (or the whole zip), then press **Ctrl+Shift+R** once. No database changes.

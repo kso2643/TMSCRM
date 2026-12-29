@@ -2030,6 +2030,9 @@
             var q = state.qp[qKey(x)];
             if (q && q.length && (x.unitPrice == null || x.unitPrice === '' || x._priceFromProduct)) { x._priceFromProduct = false; var best = q.filter(function (y) { return !y.revised; })[0] || q[0]; x.unitPrice = best.price; x.quotationNo = best.quotationNo; x._fromQuote = true; }
           });
+          // the order value follows the item prices (unless someone typed it), as when a price is typed
+          if (!state.valueTyped && state.items.some(function (x) { return Number(x.unitPrice) > 0; }))
+            state.orderValue = Math.round(state.items.reduce(function (t, x) { return t + (Number(x.unitPrice) || 0) * (Number(x.quantity) || 0); }, 0) * 100) / 100;
           render();
         }).catch(function () { need.forEach(function (n) { state.qp[n.key] = []; }); });
       }
