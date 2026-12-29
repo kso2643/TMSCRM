@@ -1,3 +1,27 @@
+# Update — 29 Dec (2): trial analysis template with dropdowns, order prices from quotations, attendance on phones
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. One new column (`CustomerOrderItem.quotationNo`) is added by itself the first time the Orders page opens.
+
+## 1. Existing situation data analysis — Excel template with dropdowns
+- New **⬇ Template** button gives a blank Excel to fill in on a computer or phone:
+  - **Customer, component & machine:** one field per row. Dropdowns for work material, machining area, type of machine, tool shank / taper, coolant type, time unit and customer concern.
+  - **Tools:** one row per tool (up to 8). Dropdowns for **type of operation**, **application** (the list follows the operation chosen, from your cutting-data library), work material, holding and hole type. Other columns are tool spec, competitor, diameter, depth / width / length of cut, shank, cycle time, tool life, RPM, Vf, Vc, fn, fz and so on.
+- **⬆ Upload template** (on the saved-analyses list) opens the filled file as a new analysis.
+- **⬆ Fill from template** (inside an open analysis, and in the CRM's *New trial request* form) fills that sheet. The trial number stays the same.
+- If a row can't be read (for example an operation that isn't in the list), it is skipped and a message says which row. A file that isn't the template gets a clear message.
+- **The error:** I could not make the analysis page show an error. Opening, saving, Excel, PDF, the cutting-data library import and raising a trial all worked in testing. If it still shows, please send a screenshot of the message.
+
+## 2. Orders — price for every item, taken from the customer's quotation
+- When you pick the customer and an item, the order form finds that item in **the customer's quotations**. A **"📄 Quoted"** dropdown lists each one: quotation no. · date · net price (list price − discount).
+- The price box is filled from the **latest quotation** by itself. Pick another quotation to use its price.
+- **The price can be changed.** It then shows *"price changed from the quoted ₹1,440"* so it is easy to spot.
+- An item never quoted to this customer shows *"Not in any quotation to this customer — type the price"*.
+- **Price is now required for every item**, on new orders and when editing an order. It is checked on the screen ("Item 2 (…): enter the price") and on the server. Old orders loaded from Excel (history) are not affected.
+- Each saved line keeps **which quotation its price came from**, shown on the order as "@ ₹1,500 · quotation TMS/2026/0012-RK".
+
+## 3. Attendance on phones
+- In **All employees → Mark attendance**, each person is now a card on a phone. The **Mark present / Mark absent / Leave…** buttons are under the name; before, they were off the right edge of the screen.
+
 # Update — 29 Dec: punch in / out fixes, Sathish's attendance, quotation number, cleaners' wages, bug sweep
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes. The Android app does not need a new APK.

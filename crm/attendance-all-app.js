@@ -197,6 +197,17 @@
     wrap.appendChild(body);
 
     historyCard.parentNode.insertBefore(wrap, historyCard);
+    // v11.90: on a phone the "Mark attendance" list is a card per person (the buttons were off-screen to the right)
+    if (!document.getElementById('att-day-css')) {
+      var cs = document.createElement('style'); cs.id = 'att-day-css';
+      cs.textContent = '@media (max-width:640px){#att-day table thead{display:none}#att-day table,#att-day tbody{display:block;width:100%}' +
+        '#att-day tbody tr{display:grid;grid-template-columns:auto 1fr auto;column-gap:.6rem;row-gap:.2rem;align-items:center;padding:.65rem .9rem;border-bottom:1px solid rgba(148,163,184,.3)}' +
+        '#att-day tbody td{padding:0!important;white-space:normal!important;min-width:0}' +
+        '#att-day tbody td:nth-child(1){grid-column:1;grid-row:1/span 2}#att-day tbody td:nth-child(2){grid-column:2;grid-row:1}' +
+        '#att-day tbody td:nth-child(4){grid-column:3;grid-row:1}#att-day tbody td:nth-child(3){grid-column:2/4;grid-row:2;font-size:.75rem}' +
+        '#att-day tbody td:nth-child(5){grid-column:1/4}#att-day tbody td:nth-child(5):empty{display:none}#att-day tbody td:nth-child(6){grid-column:1/4}#att-day tbody td:nth-child(6)>div{justify-content:flex-start;margin-top:.2rem}}';
+      document.head.appendChild(cs);
+    }
 
     function renderTabs() {
       tabs.innerHTML = '';

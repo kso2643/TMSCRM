@@ -231,6 +231,8 @@ class OrderController
                     'suppliedQty' => 'DECIMAL(14,2) NULL',
                     // price per unit on the customer's PO (optional)
                     'unitPrice'   => 'DECIMAL(14,2) NULL',
+                    // the quotation the price came from (v11.90 — picked on the order form)
+                    'quotationNo' => 'VARCHAR(60) NULL',
                     // a typed-in item not in Products: PENDING until a Manager / Admin / Super Admin confirms the code,
                     // then it is added to Products and Stock (CONFIRMED)
                     'reviewStatus' => 'VARCHAR(10) NULL', 'reviewedById' => 'VARCHAR(30) NULL', 'reviewedAt' => 'DATETIME NULL',
@@ -716,7 +718,7 @@ class OrderController
                     'productId' => $product['id'], 'itemCode' => $product['itemCode'],
                     'productName' => $product['productName'], 'unit' => $product['unit'],
                     'category' => trim((string) ($line['category'] ?? '')) ?: null,
-                    'brand' => trim((string) ($line['brand'] ?? '')) ?: null, 'quantity' => $qty, 'unitPrice' => $unitPrice,
+                    'brand' => trim((string) ($line['brand'] ?? '')) ?: null, 'quantity' => $qty, 'unitPrice' => $unitPrice, 'quotationNo' => mb_substr(trim((string) ($line['quotationNo'] ?? '')), 0, 60) ?: null,
                 ];
                 continue;
             }
@@ -731,10 +733,53 @@ class OrderController
                 'unit' => trim((string) ($line['unit'] ?? '')) ?: null,
                 'category' => trim((string) ($line['category'] ?? '')) ?: null,
                 'brand' => trim((string) ($line['brand'] ?? '')) ?: null,
-                'quantity' => $qty, 'unitPrice' => $unitPrice,
+                'quantity' => $qty, 'unitPrice' => $unitPrice, 'quotationNo' => mb_substr(trim((string) ($line['quotationNo'] ?? '')), 0, 60) ?: null,
             ];
         }
         return $items;
+    }
+
+    /** v11.90: every line needs its price (from the quotation or typed) — new orders and edits. */
+    private static function requirePrices(array $items): void
+    {
+        $miss = array_values(array_filter($items, fn($i) => $i['unitPrice'] === null || (float) $i['unitPrice'] <= 0));
+        if ($miss) {
+            $names = array_map(fn($i) => $i['itemCode'] !== 'MANUAL' && $i['itemCode'] !== '' ? $i['itemCode'] : $i['productName'], array_slice($miss, 0, 5));
+            sendError('Enter the price for every item — missing for ' . count($miss) . ' item' . (count($miss) === 1 ? '' : 's') . ': ' . implode(', ', $names) . (count($miss) > 5 ? ' …' : '') . '.', 400);
+        }
+    }
+
+    /**
+     * GET /api/orders/quoted-prices?customerId=&items=[{"key":"…","productId":"…","itemCode":"…"}]
+     * v11.90: for each order line, the prices it was quoted at to this customer — newest first, with the quotation no.
+     * Price = the net price after discount (what the customer was offered).
+     */
+    public function quotedPrices(): void
+    {
+        authenticate();
+        $cust = trim((string) qp('customerId', ''));
+        $list = json_decode((string) qp('items', '[]'), true);
+        if (!is_array($list)) $list = [];
+        $out = [];
+        if ($cust !== '' && $list) {
+            $s = db()->prepare("SELECT q.quotationNumber, q.company, q.status, DATE(COALESCE(q.quotationDate, q.createdAt)) AS d, q.supersededById, i.unitPrice, i.discount, i.netPrice, i.quantity, i.unit
+                FROM `QuotationItem` i JOIN `Quotation` q ON q.id=i.quotationId
+                WHERE q.customerId=? AND ((? <> '' AND i.productId=?) OR (? <> '' AND UPPER(TRIM(i.itemCode))=?))
+                ORDER BY COALESCE(q.quotationDate, q.createdAt) DESC, q.createdAt DESC LIMIT 8");
+            foreach (array_slice($list, 0, 200) as $it) {
+                $key = (string) ($it['key'] ?? ''); if ($key === '') continue;
+                $pid = trim((string) ($it['productId'] ?? '')); $code = strtoupper(trim((string) ($it['itemCode'] ?? '')));
+                if ($code === 'MANUAL') $code = '';
+                if ($pid === '' && $code === '') { $out[$key] = []; continue; }
+                $s->execute([$cust, $pid, $pid, $code, $code]);
+                $out[$key] = array_map(function ($r) {
+                    $net = (float) $r['netPrice'] > 0 ? (float) $r['netPrice'] : round((float) $r['unitPrice'] * (1 - (float) $r['discount'] / 100), 2);
+                    return ['quotationNo' => $r['quotationNumber'], 'company' => $r['company'], 'date' => $r['d'], 'status' => $r['status'], 'revised' => !empty($r['supersededById']),
+                            'price' => $net, 'listPrice' => (float) $r['unitPrice'], 'discount' => (float) $r['discount'], 'qty' => (float) $r['quantity'], 'unit' => $r['unit']];
+                }, $s->fetchAll());
+            }
+        }
+        sendSuccess(['prices' => (object) $out]);
     }
 
     private function replaceItems(string $orderId, array $items): void
@@ -759,8 +804,8 @@ class OrderController
         db()->prepare('DELETE FROM `CustomerOrderItem` WHERE orderId=?')->execute([$orderId]);
         $ins = db()->prepare(
             'INSERT INTO `CustomerOrderItem`
-                (id,orderId,productId,itemCode,productName,unit,category,brand,quantity,supplied,suppliedAt,procurementStatus,expectedDeliveryDate,createdAt,suppliedQty,unitPrice,orderedOn)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                (id,orderId,productId,itemCode,productName,unit,category,brand,quantity,supplied,suppliedAt,procurementStatus,expectedDeliveryDate,createdAt,suppliedQty,unitPrice,orderedOn,quotationNo)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         );
         // typed-in items: an item code that is already in Products is linked at once; anything new waits for a
         // Manager / Admin / Super Admin to confirm the code before it goes into Products and Stock
@@ -789,6 +834,7 @@ class OrderController
                 $carry && !$carry['supplied'] && $carry['suppliedQty'] !== null ? min((float) $carry['suppliedQty'], (float) $it['quantity']) : null,
                 $it['unitPrice'] ?? null,
                 $carry ? $carry['orderedOn'] : null,
+                $it['quotationNo'] ?? null,
             ]);
         }
         if (in_array(true, array_map(fn($x) => $x['reviewStatus'] === 'PENDING', $items), true))
@@ -1065,6 +1111,7 @@ class OrderController
 
         $items = $this->parseItems($b['items'] ?? []);
         if (!$items) sendError('Add at least one product to the order.', 400);
+        self::requirePrices($items);
         $firm = strtoupper(trim((string) ($b['firm'] ?? '')));
         if (!in_array($firm, ['TMS', 'APJ'], true)) sendError('Choose TMS or APJ — which of our companies the order is for.', 400);
 
@@ -1205,6 +1252,7 @@ class OrderController
         if (bp_has($b, 'items')) {
             $items = $this->parseItems($b['items']);
             if (!$items) sendError('Add at least one product to the order.', 400);
+            self::requirePrices($items);
             $this->replaceItems($id, $items);
             $this->noticePending($id, $auth);
         }

@@ -148,6 +148,9 @@
       '.ox-stock{display:inline-block;margin-top:.15rem;font-size:.72rem;font-weight:600;border-radius:.35rem;padding:0 .4rem}',
       '.ox-stock-ok{background:#f0fdf4;color:#166534}.ox-stock-low{background:#fffbeb;color:#92400e}.ox-stock-none{background:#fef2f2;color:#991b1b}',
       '.ox-line-stock{display:block;font-size:.72rem;margin-top:.2rem}',
+      '.ox-line-quote{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;font-size:.76rem;margin-top:.45rem}.ox-q-l{font-weight:600;color:#334155}.dark .ox-q-l{color:#cbd5e1}',
+      '.ox-q-sel{max-width:100%;border:1px solid #cbd5e1;border-radius:.45rem;padding:.25rem .4rem;font-size:.76rem;background:#fff;color:inherit;min-width:0}.dark .ox-q-sel{background:#0f172a;border-color:#334155}',
+      '.ox-q-ok{color:#15803d;font-weight:600}.ox-q-chg{color:#b45309;font-weight:600}.ox-q-none{color:#64748b}',
       '.ox-po-prev{border:1px solid #e2e8f0;border-radius:.6rem;overflow:hidden;background:#f8fafc}.ox-po-prev iframe{width:100%;height:520px;border:0;display:block}.ox-po-prev img{max-width:100%;display:block;margin:0 auto}',
       '.dark .ox-po-prev{border-color:#334155;background:#0f172a}',
       '.ox-rtab{padding:.45rem .9rem;font-size:.85rem;font-weight:600;color:#64748b;background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}',
@@ -1360,7 +1363,7 @@
           qty[i.id] = Math.round(v * 100) / 100; render();
         });
 
-        var metaBits = [i.category, i.brand, i.unitPrice != null ? '@ ₹' + Number(i.unitPrice).toLocaleString('en-IN') : ''].filter(Boolean).join(' · ');
+        var metaBits = [i.category, i.brand, i.unitPrice != null ? '@ ₹' + Number(i.unitPrice).toLocaleString('en-IN') : '', i.quotationNo ? 'quotation ' + i.quotationNo : ''].filter(Boolean).join(' · ');
         var procLabel = labelOf(PROCUREMENT_STATUSES, i.procurementStatus);
         var procLine = procLabel + (i.procurementStatus === 'ORDERED' && i.orderedOn ? ' on ' + fmtDate(i.orderedOn) : '') + (i.expectedDeliveryDate ? ' · arriving ' + fmtDate(i.expectedDeliveryDate) : '');
 
@@ -1584,7 +1587,7 @@
         poInfo: null, poReading: false, valueTyped: !!(order && order.orderValue != null),
         engineerId: order ? order.engineer.id : (currentUser() && currentUser().id),
         items: order && order.items ? order.items.map(function (i) {
-          return { productId: i.productId, itemCode: i.itemCode, productName: i.productName, unit: i.unit, category: i.category, brand: i.brand, quantity: i.quantity, unitPrice: i.unitPrice, stock: i.stock === undefined ? undefined : i.stock };
+          return { productId: i.productId, itemCode: i.itemCode, productName: i.productName, unit: i.unit, category: i.category, brand: i.brand, quantity: i.quantity, unitPrice: i.unitPrice, quotationNo: i.quotationNo || null, stock: i.stock === undefined ? undefined : i.stock };
         }) : [],
         file: null
       };
@@ -1959,7 +1962,7 @@
           }).catch(function (e) { errMsg = e.message; render(); });
         });
         wrap.appendChild(el('div', { class: 'ox-items-h' }, [
-          el('div', {}, [el('span', { class: 'ox-items-t', text: 'Items' }), el('span', { class: 'ox-items-s', text: 'search a product or type it in · quantity required · price optional' })]),
+          el('div', {}, [el('span', { class: 'ox-items-t', text: 'Items' }), el('span', { class: 'ox-items-s', text: 'search a product or type it in · quantity and price required · the price comes from the customer’s quotation (you can change it)' })]),
           el('div', { class: 'ox-items-acts' }, [
             el('button', { type: 'button', class: 'ox-ibtn', id: 'ox-add-item', onclick: function () { state.items.push(blankItem()); render(); var c = document.querySelectorAll('[data-item-card] [data-f="productName"]'); if (c.length) c[c.length - 1].focus(); } }, [ic('plus'), 'Add item']),
             el('button', { type: 'button', class: 'ox-ibtn', id: 'ox-items-upload', onclick: function () { fileIn.click(); } }, [ic('upload'), 'Upload items from Excel']),
@@ -1970,6 +1973,7 @@
         state.items.forEach(function (it, idx) { wrap.appendChild(itemCard(it, idx)); });
         wrap.appendChild(el('div', { class: 'ox-items-tot', id: 'ox-items-total' }, [el('span', { text: '' }), el('b', { id: 'ox-items-total-v' })]));
         setTimeout(paintTotal, 0);
+        loadQuoted();
         // stock for lines that don't have it yet (manual codes, older orders)
         var need = state.items.filter(function (x) { return x.itemCode && x.itemCode !== 'MANUAL' && x.stock === undefined; });
         if (need.length) {
@@ -1981,6 +1985,28 @@
           }).catch(function () { need.forEach(function (x) { x._stockPending = false; }); });
         }
         return wrap;
+      }
+      /* v11.90: the prices each item was quoted at to this customer (newest first, with the quotation no.) */
+      function qKey(x) { return x.productId ? 'p:' + x.productId : (x.itemCode && x.itemCode !== 'MANUAL' ? 'c:' + String(x.itemCode).toUpperCase() : ''); }
+      function loadQuoted() {
+        if (state.qpCust !== state.customerId) { state.qp = {}; state.qpCust = state.customerId; }
+        if (!state.customerId) return;
+        var need = [], seen = {};
+        state.items.forEach(function (x) { var k = qKey(x); if (k && state.qp[k] === undefined && !seen[k]) { seen[k] = 1; need.push({ key: k, productId: x.productId || '', itemCode: x.itemCode || '' }); } });
+        if (!need.length) return;
+        need.forEach(function (n) { state.qp[n.key] = null; });   // asking
+        var cust = state.customerId;
+        api('GET', '/orders/quoted-prices?customerId=' + encodeURIComponent(cust) + '&items=' + encodeURIComponent(JSON.stringify(need))).then(function (res) {
+          if (state.customerId !== cust) return;
+          var map = (res.data && res.data.prices) || {};
+          need.forEach(function (n) { state.qp[n.key] = map[n.key] || []; });
+          // an item with no price yet takes the latest quotation's price
+          state.items.forEach(function (x) {
+            var q = state.qp[qKey(x)];
+            if (q && q.length && (x.unitPrice == null || x.unitPrice === '' || x._priceFromProduct)) { x._priceFromProduct = false; var best = q.filter(function (y) { return !y.revised; })[0] || q[0]; x.unitPrice = best.price; x.quotationNo = best.quotationNo; x._fromQuote = true; }
+          });
+          render();
+        }).catch(function () { need.forEach(function (n) { state.qp[n.key] = []; }); });
       }
       function paintTotal() {
         var tot = state.items.reduce(function (a, x) { return a + (Number(x.unitPrice) || 0) * (Number(x.quantity) || 0); }, 0);
@@ -2017,7 +2043,7 @@
                   onclick: function () {
                     it.productId = p.id; it.itemCode = p.itemCode; it.productName = p.productName; it.unit = p.unit || it.unit; it.category = p.category || null; it.brand = p.brand || null; it.stock = stk || null;
                     if (!it.quantity) it.quantity = 1;
-                    if ((it.unitPrice == null || it.unitPrice === '') && p.price) it.unitPrice = Number(p.price);
+                    if ((it.unitPrice == null || it.unitPrice === '' || it._priceFromProduct) && p.price) { it.unitPrice = Number(p.price); it._priceFromProduct = true; }   // the quoted price replaces this when there is one
                     sugg.hidden = true; render(); autoValue();
                   } }, [
                   el('div', { class: 'ox-sugg-l' }, [el('b', { text: p.itemCode }), p.brand ? el('span', { class: 'ox-chip', text: p.brand }) : null, p.grade ? el('span', { class: 'ox-chip g', text: 'Grade ' + p.grade }) : null,
@@ -2038,6 +2064,27 @@
         unitI.addEventListener('input', function () { it.unit = unitI.value.trim() || null; });
         var price = el('input', { type: 'number', min: '0', step: '0.01', class: INPUT, 'data-f': 'unitPrice', 'data-line-price': String(idx), placeholder: '0.00', value: it.unitPrice == null ? '' : it.unitPrice });
         var amt = el('div', { class: 'ox-amt', 'data-line-amount': String(idx) });
+        var quoteEl = el('div', { class: 'ox-line-quote', 'data-line-quote': String(idx) });
+        function paintQuote() {
+          quoteEl.innerHTML = '';
+          if (!state.customerId) return;
+          var k = qKey(it); if (!k) return;
+          var q = (state.qp || {})[k];
+          if (q === undefined || q === null) { quoteEl.appendChild(el('span', { class: 'text-muted', text: 'Looking for this item in the customer’s quotations…' })); return; }
+          if (!q.length) { quoteEl.appendChild(el('span', { class: 'ox-q-none', text: 'Not in any quotation to this customer — type the price.' })); return; }
+          var sel = el('select', { class: 'ox-q-sel', 'data-line-quote-sel': String(idx), 'aria-label': 'Quotation for item ' + (idx + 1) }, [el('option', { value: '', text: 'Price from quotation…' })].concat(q.map(function (y, i) {
+            return el('option', { value: String(i), text: y.quotationNo + ' · ' + fmtDate(y.date) + ' · ₹' + Number(y.price).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + (y.discount ? ' (list ₹' + Number(y.listPrice).toLocaleString('en-IN') + ' − ' + y.discount + '%)' : '') + (y.revised ? ' · revised later' : '') });
+          })));
+          var cur = q.findIndex(function (y) { return y.quotationNo === it.quotationNo; });
+          sel.value = cur >= 0 ? String(cur) : '';
+          sel.addEventListener('change', function () { var y = q[Number(sel.value)]; if (!y) { it.quotationNo = null; return render(); } it.unitPrice = y.price; it.quotationNo = y.quotationNo; render(); });
+          var y0 = cur >= 0 ? q[cur] : null;
+          var changed = y0 && Number(it.unitPrice) !== Number(y0.price);
+          quoteEl.appendChild(el('span', { class: 'ox-q-l', text: '📄 Quoted' }));
+          quoteEl.appendChild(sel);
+          if (y0) quoteEl.appendChild(el('span', { class: changed ? 'ox-q-chg' : 'ox-q-ok', 'data-line-quote-state': changed ? 'changed' : 'same',
+            text: changed ? 'price changed from the quoted ₹' + Number(y0.price).toLocaleString('en-IN') : '✓ quoted price' }));
+        }
         var stockEl = el('div', { class: 'ox-line-stock', 'data-line-stock': it.itemCode || '' });
         function paint() {
           var a = (Number(it.unitPrice) || 0) * (Number(it.quantity) || 0);
@@ -2051,10 +2098,10 @@
           stockEl.appendChild(el('span', { class: 'ox-stock ' + cls, text: 'In hand ' + fmtQty(st.hand) + ' · total ' + fmtQty(st.total) + (st.onOrder ? ' · on open orders ' + fmtQty(st.onOrder) : '') +
             (q > st.hand ? (q > st.total ? ' — short by ' + fmtQty(q - st.total) : ' — ' + fmtQty(q - st.hand) + ' from other places') : ' — enough in hand') }));
         }
-        paint();
-        var basePaint = paint; paint = function () { basePaint(); paintTotal(); };
+        paint(); paintQuote();
+        var basePaint = paint; paint = function () { basePaint(); paintTotal(); paintQuote(); };
         qty.addEventListener('input', function () { it.quantity = qty.value === '' ? '' : Number(qty.value); paint(); autoValue(); });
-        price.addEventListener('input', function () { it.unitPrice = price.value === '' ? null : Number(price.value); paint(); autoValue(); });
+        price.addEventListener('input', function () { it.unitPrice = price.value === '' ? null : Number(price.value); it._priceFromProduct = false; paint(); autoValue(); });
         var tags = [it.productId ? null : (it.productName ? 'new product' : null), it.fromPO ? 'from PO' : null].filter(Boolean).join(' · ');
         return el('div', { class: 'ox-card', 'data-item-card': String(idx), 'data-edit-line': String(idx) }, [
           el('div', { class: 'ox-card-h' }, [el('span', { class: 'ox-badge', text: 'Item ' + (idx + 1) }), tags ? el('span', { class: 'ox-tag', text: tags }) : null,
@@ -2062,8 +2109,9 @@
           el('div', { class: 'ox-grid' }, [
             f('Product', true, el('div', { class: 'ox-rel' }, [nameI, sugg]), 'w2'),
             f('Item code', false, codeI), f('Category', false, catI), f('Brand', false, brand), f('Quantity', true, qty),
-            f('Unit', false, unitI), f('Price ₹/unit', false, price), f('Amount', false, amt)
+            f('Unit', false, unitI), f('Price ₹/unit', true, price), f('Amount', false, amt)
           ]),
+          quoteEl,
           stockEl
         ]);
       }
@@ -2075,7 +2123,8 @@
           if (!hasAny) return;
           if (!(i.productName || '').trim() && !(i.itemCode && i.itemCode !== 'MANUAL')) { bad = bad || 'Item ' + (k + 1) + ': enter the product.'; return; }
           if (!(Number(i.quantity) > 0)) { bad = bad || 'Item ' + (k + 1) + ' (' + (i.productName || i.itemCode) + '): enter the quantity.'; return; }
-          out.push({ productId: i.productId, quantity: Number(i.quantity), productName: (i.productName || '').trim() || i.itemCode, itemCode: i.itemCode || 'MANUAL', unit: i.unit, category: i.category, brand: i.brand, unitPrice: i.unitPrice == null ? '' : i.unitPrice });
+          if (!(Number(i.unitPrice) > 0)) { bad = bad || 'Item ' + (k + 1) + ' (' + (i.productName || i.itemCode) + '): enter the price — pick it from the quotation or type it.'; return; }
+          out.push({ productId: i.productId, quantity: Number(i.quantity), productName: (i.productName || '').trim() || i.itemCode, itemCode: i.itemCode || 'MANUAL', unit: i.unit, category: i.category, brand: i.brand, unitPrice: i.unitPrice == null ? '' : i.unitPrice, quotationNo: i.quotationNo || '' });
         });
         return { items: out, error: bad };
       }

@@ -346,7 +346,7 @@ details.fmt ul{margin:6px 0 0 18px}
 :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 html { scroll-padding-top: env(safe-area-inset-top, 0px); }
 </style>
-<link rel="stylesheet" href="/motion.css?v=20261229a"/></head>
+<link rel="stylesheet" href="/motion.css?v=20261229b"/></head>
 <body>
 <div id="toasts" aria-live="polite"></div>
 
@@ -370,10 +370,15 @@ html { scroll-padding-top: env(safe-area-inset-top, 0px); }
     <button class="btn btn-dark btn-sm" id="btn-lib" type="button">Cutting data</button>
     <button class="btn btn-dark btn-sm" id="btn-settings" type="button">Settings</button>
     <button class="btn btn-dark btn-sm" id="btn-new-cmp" type="button">New comparison</button>
+    <button class="btn btn-dark btn-sm" id="btn-tpl" type="button" title="Blank Excel with dropdowns to fill in, then upload it here">&#11015; Template</button>
+    <button class="btn btn-dark btn-sm" id="btn-tpl-up" type="button" title="Upload a filled template — it opens as a new analysis">&#11014; Upload template</button>
     <button class="btn btn-primary" id="btn-new" type="button">New analysis</button>
   </div>
   <div class="ab-actions" id="ab-editor-actions" hidden>
     <span class="save-state" id="save-state"><span class="dot"></span><span id="save-text">Not saved</span></span>
+    <button class="btn btn-sm" id="btn-tpl-2" type="button" title="Blank Excel template with dropdowns">&#11015; Template</button>
+    <button class="btn btn-sm" id="btn-tpl-fill" type="button" title="Fill this sheet from a filled template">&#11014; Fill from template</button>
+    <input type="file" id="tpl-file" accept=".xlsx" hidden>
     <button class="btn btn-sm" id="btn-save" type="button">Save</button>
     <button class="btn btn-sm" id="btn-xlsx" type="button">Excel</button>
     <button class="btn btn-primary btn-sm" id="btn-pdf" type="button">PDF</button>
@@ -3465,6 +3470,7 @@ function setTab(tab) {
 }
 function showKindPanels(isCmp) {
   $('#eda-edit').hidden = isCmp; $('#cmp-edit').hidden = !isCmp;
+  $('#btn-tpl-2').hidden = isCmp; $('#btn-tpl-fill').hidden = isCmp;
   $('#eda-sheet').hidden = isCmp; $('#cmp-sheet-tab').hidden = !isCmp;
 }
 
@@ -4132,6 +4138,202 @@ async function doXlsx() {
   } catch (e) { hideLoading(); console.error(e); toast('Could not build the Excel file: ' + (e && e.message ? e.message : e), true); }
 }
 
+
+/* =====================================================================
+   template.js (v11.90) - a blank Excel template with dropdowns: fill it
+   in (customer / machine details + one row per tool), upload it, and the
+   analysis is filled in. Dropdowns: work material, machining area, machine
+   type, coolant, time unit, operation, application (follows the operation),
+   material, holding, hole type.
+   ===================================================================== */
+const TPL_SHEET = 'Fill in';
+const TPL_FIELDS = [
+  ['reportNo', 'Report no.'], ['enquiryDate', 'Enquiry date', 'date'], ['trialDate', 'Expected trial date', 'date'],
+  ['customer', 'Customer name *'], ['contact', 'Contact person'], ['engineer', 'Application engineer'],
+  ['component', 'Component name *'], ['matGroup', 'Work material', 'mat'], ['matArea', 'Machining area', 'list', MACHINING_AREAS],
+  ['matGrade', 'Grade / hardness'], ['workingDia', 'Working component diameter or working area'], ['production', 'Component production / month'],
+  ['machineType', 'Type of machine', 'list', MACHINE_TYPES], ['machineMake', 'Machine make'], ['machineModel', 'Model'],
+  ['machinePower', 'Machine power (kW)'], ['taper', 'Tool shank or taper', 'list', TAPERS, true], ['coolant', 'Coolant type', 'list', COOLANT_TYPES],
+  ['coolantPressure', 'Coolant pressure (bar)'], ['totalCycle', 'Total cycle time'], ['timeUnit', 'Time unit', 'list', ['min', 'sec']],
+  ['concern', 'Customer concern (one or more, comma separated)', 'list', CONCERNS, true], ['remarks', 'Remarks']
+];
+const TPL_TOOL = [
+  ['op', 'Type of operation *', 'op'], ['app', 'Application', 'app'], ['mat', 'Work material (if not the one above)', 'mat'],
+  ['exSpec', 'Existing tool complete specification'], ['comp', 'Competitor name'], ['price', 'Competitor price or CPC'],
+  ['dia', 'Tool or component diameter (mm)'], ['z', 'No. of teeth / flutes (Z) - milling'], ['pitch', 'Thread pitch (mm) - tap / thread'],
+  ['ap', 'Depth of cut, ap (mm)'], ['ae', 'Width of cut, ae (mm) - milling'], ['len', 'Length of cut (mm)'],
+  ['holeDepth', 'Drill depth (mm)'], ['holeType', 'Hole type', 'list', ['Through', 'Blind']], ['tsize', 'Thread size (e.g. M8x1.25)'],
+  ['shank', 'Shank size (mm)'], ['square', 'Square size (mm)'], ['holding', 'Holding', 'list', HOLD_ALL, true], ['holdSize', 'Collet / holder size'],
+  ['cycle', 'Current tool cycle time'], ['life', 'Existing tool life'], ['req', 'Tool requirement / month'],
+  ['ex.rpm', 'RPM'], ['ex.vf', 'Feed, Vf (mm/min)'], ['ex.vc', 'Cutting speed, Vc (m/min)'], ['ex.fn', 'Feed per rev, fn (mm/rev)'], ['ex.fz', 'Feed per tooth, fz (mm/tooth) - milling']
+];
+function tplMatText(m) { return m.id + ' - ' + m.name; }
+
+async function buildTemplateBlob() {
+  if (!window.ExcelJS) throw new Error('Excel library not loaded');
+  const wb = new ExcelJS.Workbook(); wb.creator = (S.settings && S.settings.company) || 'TMS'; wb.created = new Date();
+  const ws = wb.addWorksheet(TPL_SHEET, { views: [{ state: 'frozen', xSplit: 1, ySplit: 0 }] });
+  const ls = wb.addWorksheet('Lists', { state: 'hidden' });
+  const col = c => xlCol(c);
+  /* dropdown sources */
+  const lists = {}; let lc = 1;
+  function addList(name, arr) { ls.getCell(1, lc).value = name; arr.forEach((v, i) => { ls.getCell(i + 2, lc).value = v; }); lists[name] = 'Lists!$' + col(lc) + '$2:$' + col(lc) + '$' + Math.max(2, arr.length + 1); lc++; }
+  addList('Operation', OPS.map(o => o.label));
+  addList('OpId', OPS.map(o => o.id));
+  addList('Material', MATS.map(tplMatText));
+  TPL_FIELDS.concat(TPL_TOOL).forEach(f => { if (f[2] === 'list') addList('L_' + f[0], f[3]); });
+  OPS.forEach(o => {
+    const apps = libApps(o.id); const c = lc++; ls.getCell(1, c).value = 'APP_' + o.id;
+    (apps.length ? apps : ['(type it)']).forEach((a, i) => { ls.getCell(i + 2, c).value = a; });
+    wb.definedNames.add('Lists!$' + col(c) + '$2:$' + col(c) + '$' + (Math.max(1, apps.length) + 1), 'APP_' + o.id);
+  });
+  const F = o => Object.assign({ name: 'Calibri', size: 10 }, o || {});
+  const head = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0E7490' } };
+  const lab = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F6F8' } };
+  const inp = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEA' } };
+  const bd = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+  function dv(cell, f) {
+    if (f[2] === 'mat') cell.dataValidation = { type: 'list', allowBlank: true, formulae: [lists.Material] };
+    else if (f[2] === 'list') cell.dataValidation = { type: 'list', allowBlank: true, showErrorMessage: !f[4], formulae: [lists['L_' + f[0]]] };
+    else if (f[2] === 'date') { cell.numFmt = 'dd-mm-yyyy'; cell.dataValidation = { type: 'date', allowBlank: true, operator: 'greaterThan', formulae: [new Date(2000, 0, 1)], showErrorMessage: true, error: 'Enter a date, e.g. 29-12-2026' }; }
+  }
+  ws.getColumn(1).width = 46; ws.getColumn(2).width = 44;
+  ws.mergeCells(1, 1, 1, 6); const t = ws.getCell(1, 1);
+  t.value = 'EXISTING SITUATION DATA ANALYSIS - TEMPLATE'; t.font = F({ size: 15, bold: true, color: { argb: 'FFFFFFFF' } }); t.fill = head; t.alignment = { vertical: 'middle' }; ws.getRow(1).height = 26;
+  ws.mergeCells(2, 1, 2, 6); const h2 = ws.getCell(2, 1);
+  h2.value = 'Fill in the yellow cells (pick from the dropdown where there is one), save, then press "Upload template" in the Existing situation data analysis page. * = required.';
+  h2.font = F({ italic: true, size: 9, color: { argb: 'FF475569' } }); h2.alignment = { wrapText: true }; ws.getRow(2).height = 28;
+  let r = 4;
+  ws.getCell(r, 1).value = 'CUSTOMER, COMPONENT & MACHINE'; ws.getCell(r, 1).font = F({ bold: true, color: { argb: 'FF0E7490' } }); r++;
+  TPL_FIELDS.forEach(f => {
+    const a = ws.getCell(r, 1), b = ws.getCell(r, 2);
+    a.value = f[1]; a.font = F({ bold: true }); a.fill = lab; a.border = bd; a.alignment = { vertical: 'middle', wrapText: true };
+    b.fill = inp; b.border = bd; b.alignment = { vertical: 'middle', wrapText: true }; dv(b, f);
+    if (f[0] === 'timeUnit') b.value = 'min';
+    r++;
+  });
+  r++;
+  ws.getCell(r, 1).value = 'TOOLS - one row per tool (up to ' + MAX_TOOLS + ')'; ws.getCell(r, 1).font = F({ bold: true, color: { argb: 'FF0E7490' } }); r++;
+  const hr = r;
+  ws.getCell(hr, 1).value = 'Tool'; ws.getCell(hr, 1).font = F({ bold: true, color: { argb: 'FFFFFFFF' } }); ws.getCell(hr, 1).fill = head; ws.getCell(hr, 1).border = bd;
+  TPL_TOOL.forEach((f, i) => {
+    const c = ws.getCell(hr, 2 + i); c.value = f[1]; c.font = F({ bold: true, color: { argb: 'FFFFFFFF' } }); c.fill = head; c.border = bd;
+    c.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' }; if (i > 0) ws.getColumn(2 + i).width = f[0] === 'exSpec' ? 34 : (f[2] ? 24 : 16);
+  });
+  ws.getRow(hr).height = 44;
+  const opCol = 2 + TPL_TOOL.findIndex(f => f[0] === 'op');
+  for (let k = 1; k <= MAX_TOOLS; k++) {
+    const rr = hr + k;
+    const a = ws.getCell(rr, 1); a.value = 'Tool ' + k; a.font = F({ bold: true }); a.fill = lab; a.border = bd;
+    TPL_TOOL.forEach((f, i) => {
+      const c = ws.getCell(rr, 2 + i); c.fill = inp; c.border = bd; c.alignment = { vertical: 'middle', wrapText: true };
+      if (f[2] === 'op') c.dataValidation = { type: 'list', allowBlank: true, formulae: [lists.Operation] };
+      else if (f[2] === 'app') c.dataValidation = { type: 'list', allowBlank: true, showErrorMessage: false, formulae: ['INDIRECT("APP_"&INDEX(' + lists.OpId + ',MATCH(' + col(opCol) + rr + ',' + lists.Operation + ',0)))'] };
+      else dv(c, f);
+    });
+  }
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 0 }];
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+async function doTemplate() {
+  showLoading('Building the template\u2026');
+  try { const blob = await buildTemplateBlob(); hideLoading(); const r = await saveFile('Existing_data_analysis_template.xlsx', blob); if (r !== 'declined') toast('Template ready - fill it in, then press Upload template'); }
+  catch (e) { hideLoading(); console.error(e); toast('Could not build the template: ' + (e && e.message ? e.message : e), true); }
+}
+/* a cell's value as plain text (dates as yyyy-mm-dd) */
+function tplText(v) {
+  if (v === null || v === undefined) return '';
+  if (v instanceof Date) return v.getUTCFullYear() + '-' + pad2(v.getUTCMonth() + 1) + '-' + pad2(v.getUTCDate());
+  if (typeof v === 'object') { if (v.result !== undefined) return tplText(v.result); if (v.richText) return v.richText.map(x => x.text).join(''); if (v.text !== undefined) return String(v.text); if (v.hyperlink) return String(v.text || v.hyperlink); return ''; }
+  if (typeof v === 'number') return String(Math.round(v * 10000) / 10000);
+  return String(v).trim();
+}
+function tplDate(s) {
+  s = String(s || '').trim(); if (!s) return '';
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s); if (m) return m[1] + '-' + pad2(+m[2]) + '-' + pad2(+m[3]);
+  m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/.exec(s); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + pad2(+m[2]) + '-' + pad2(+m[1]); }
+  return '';
+}
+function tplMat(s) {
+  s = String(s || '').trim(); if (!s) return '';
+  const id = (/^([PMKNSH]\d)\b/i.exec(s) || [])[1]; if (id && MATS_BY_ID[id.toUpperCase()]) return id.toUpperCase();
+  const m = MATS.find(x => x.name.toLowerCase() === s.toLowerCase() || (x.eg && x.eg.toLowerCase().split(/,\s*/).indexOf(s.toLowerCase()) !== -1)); return m ? m.id : '';
+}
+function tplOp(s) {
+  s = String(s || '').trim(); if (!s) return null;
+  const o = OPS.find(x => x.label.toLowerCase() === s.toLowerCase() || x.id === s.toLowerCase()); return o ? o.id : opFromText(s);
+}
+function tplPick(s, arr) { s = String(s || '').trim(); if (!s) return ''; const hit = arr.find(x => x.toLowerCase() === s.toLowerCase()); return hit || s; }
+/** Reads a filled template into a report; returns { report, warnings }. Throws when it isn't our template. */
+async function readTemplate(file) {
+  if (!window.ExcelJS) throw new Error('Excel library not loaded');
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+  const ws = wb.getWorksheet(TPL_SHEET) || wb.worksheets.find(w => w.state !== 'hidden');
+  if (!ws) throw new Error('The file has no sheet to read.');
+  const labelOf = f => f[1].replace(/\s*\*$/, '').toLowerCase();
+  const R = newReport(); R.reportNo = ''; const warn = []; let toolHead = 0, fieldsFound = 0;   // report no. only if the template has one
+  ws.eachRow({ includeEmpty: false }, (row, rn) => {
+    const a = tplText(row.getCell(1).value).replace(/\s*\*$/, '').toLowerCase();
+    if (a === 'tool' && tplText(row.getCell(2).value).toLowerCase().indexOf('type of operation') === 0) { toolHead = rn; return; }
+    const f = TPL_FIELDS.find(x => labelOf(x) === a); if (!f) return;
+    fieldsFound++;
+    const v = tplText(row.getCell(2).value);
+    if (f[2] === 'date') R[f[0]] = tplDate(v) || (v ? (warn.push(f[1] + ': "' + v + '" is not a date'), '') : '');
+    else if (f[2] === 'mat') { R[f[0]] = tplMat(v); if (v && !R[f[0]]) warn.push('Work material "' + v + '" not recognised - pick it in the form'); }
+    else if (f[0] === 'concern') R.concern = v ? v.split(/[,;\/]+/).map(x => tplPick(x, CONCERNS)).filter(x => CONCERNS.indexOf(x) !== -1) : [];
+    else if (f[0] === 'timeUnit') R.timeUnit = /^s/i.test(v) ? 'sec' : 'min';
+    else if (f[2] === 'list') R[f[0]] = tplPick(v, f[3]);
+    else R[f[0]] = v;
+  });
+  if (!fieldsFound && !toolHead) throw new Error('This is not the analysis template - press "Template" to download it, fill it in and upload that file.');
+  const tools = [];
+  if (toolHead) {
+    const hdr = ws.getRow(toolHead); const colOf = {};
+    TPL_TOOL.forEach(f => { for (let c = 2; c <= hdr.cellCount + 1; c++) { if (tplText(hdr.getCell(c).value).replace(/\s*\*$/, '').toLowerCase() === labelOf(f)) { colOf[f[0]] = c; break; } } });
+    for (let rn = toolHead + 1; rn <= toolHead + 40 && tools.length < MAX_TOOLS; rn++) {
+      const row = ws.getRow(rn); const get = k => colOf[k] ? tplText(row.getCell(colOf[k]).value) : '';
+      const any = TPL_TOOL.some(f => get(f[0]) !== '');
+      if (!any) continue;
+      const opTxt = get('op'); const op = tplOp(opTxt);
+      if (!op) { warn.push('Row ' + rn + ': choose the type of operation' + (opTxt ? ' ("' + opTxt + '" not recognised)' : '') + ' - row skipped'); continue; }
+      const t = newTool(op);
+      TPL_TOOL.forEach(f => {
+        const v = get(f[0]); if (f[0] === 'op' || v === '') return;
+        if (f[2] === 'mat') { t.mat = tplMat(v); if (!t.mat) warn.push('Row ' + rn + ': material "' + v + '" not recognised'); }
+        else if (f[2] === 'app') { const apps = libApps(op); const hit = apps.find(x => x.toLowerCase() === v.toLowerCase()); t.app = hit || v; t.appCustom = !hit; }
+        else if (f[2] === 'list') t[f[0]] = tplPick(v, f[3]);
+        else if (f[0].indexOf('ex.') === 0) { t.ex[f[0].slice(3)] = v; t.ex.src = t.ex.src || {}; }
+        else t[f[0]] = v;
+      });
+      tools.push(t);
+    }
+  }
+  if (tools.length) R.tools = tools; else warn.push('No tools filled in - the sheet starts with the usual two tools');
+  return { report: R, warnings: warn };
+}
+/* fill the editor from the template: from the list it opens as a new analysis; in the editor it replaces this sheet's details */
+async function fillFromTemplate(file, intoCurrent) {
+  showLoading('Reading the template\u2026');
+  try {
+    const res = await readTemplate(file); const R = res.report;
+    if ((intoCurrent || S.view === 'editor') && S.R && S.R.kind !== 'cmp') {   // an open sheet (always so inside the CRM) keeps its no. / id
+      const cur = S.R;
+      R.id = cur.id; R.createdAt = cur.createdAt;
+      if (!R.reportNo) R.reportNo = cur.reportNo;
+      if (!R.engineer) R.engineer = cur.engineer;
+      if (!R.customer) R.customer = cur.customer;
+      if (cur.distributor) R.distributor = cur.distributor;
+    }
+    if (!R.reportNo) R.reportNo = suggestReportNo();
+    S.R = migrateReport(R); S.activeTool = 0; enterEditor(); markDirty();
+    hideLoading();
+    toast('Filled in from the template' + (res.warnings.length ? ' - check: ' + res.warnings.slice(0, 3).join('; ') : ''), res.warnings.length > 0);
+    return res;
+  } catch (e) { hideLoading(); console.error(e); toast('Could not read the template: ' + (e && e.message ? e.message : e), true); return null; }
+}
+window.__tpl = { build: buildTemplateBlob, read: readTemplate };
+
 /* ---------------- backup ---------------- */
 async function exportBackup() {
   const reports = S.index.map(e => loadReport(e.id)).filter(Boolean);
@@ -4255,6 +4457,12 @@ function bindEvents() {
   $('#btn-pdf').addEventListener('click', doPdf); $('#btn-pdf-2').addEventListener('click', doPdf); $('#btn-cmp-pdf-2').addEventListener('click', doPdf);
   $('#btn-xlsx').addEventListener('click', doXlsx); $('#btn-xlsx-2').addEventListener('click', doXlsx); $('#btn-cmp-xlsx-2').addEventListener('click', doXlsx);
   $('#btn-add-tool').addEventListener('click', addTool);
+  /* template (v11.90) */
+  let tplInto = false;
+  $('#btn-tpl').addEventListener('click', doTemplate); $('#btn-tpl-2').addEventListener('click', doTemplate);
+  $('#btn-tpl-up').addEventListener('click', () => { tplInto = false; $('#tpl-file').click(); });
+  $('#btn-tpl-fill').addEventListener('click', () => { tplInto = true; $('#tpl-file').click(); });
+  $('#tpl-file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) fillFromTemplate(f, tplInto); });
   $('#btn-cmp-add-tool').addEventListener('click', addCmpTool);
   $all('.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#search').addEventListener('input', e => { S.search = e.target.value; renderList(); });
