@@ -4,8 +4,8 @@
  *
  *   A manager marks each day Present / Half day / Absent, and the month's wages are worked out:
  *     Daily wage    → wage × (present days + ½ × half days)
- *     Monthly wage  → wage ÷ days in month × days paid, where days paid = every day of the month
- *                     (up to today, from the joining date) minus absent days and ½ for half days.
+ *     Monthly wage  → wage ÷ days in month × (present days + ½ × half days).
+ *     Days that are not marked are not paid (mark Sundays / holidays Present to pay them).
  *   Payments (salary / advance) are kept so the balance to pay is shown.
  *
  *   Super Admin / Admin / Manager / Accounts only.
@@ -117,13 +117,9 @@ $tail"],
         $span = $to >= $from ? (int) ((strtotime($to) - strtotime($from)) / 86400) + 1 : 0;   // days that count so far
         $marked = 0;
         foreach ($days as $d => $st) if ($d >= $from && $d <= $to) $marked++;
-        if ($p['wageType'] === 'MONTHLY') {
-            $perDay = $p['wage'] / $dim;
-            $paidDays = max(0, $span - $c['ABSENT'] - 0.5 * $c['HALF_DAY']);
-        } else {
-            $perDay = $p['wage'];
-            $paidDays = $c['PRESENT'] + 0.5 * $c['HALF_DAY'];
-        }
+        // only marked days are paid (v11.89): unmarked days count as nothing, for monthly wages too
+        $perDay = $p['wageType'] === 'MONTHLY' ? $p['wage'] / $dim : $p['wage'];
+        $paidDays = $c['PRESENT'] + 0.5 * $c['HALF_DAY'];
         return [
             'present' => $c['PRESENT'], 'half' => $c['HALF_DAY'], 'absent' => $c['ABSENT'],
             'notMarked' => max(0, $span - $marked), 'daysInMonth' => $dim, 'daysSoFar' => $span,

@@ -1,3 +1,37 @@
+# Update — 29 Dec: punch in / out fixes, Sathish's attendance, quotation number, cleaners' wages, bug sweep
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes. The Android app does not need a new APK.
+
+## 1. Office cleaners — days not marked are not paid
+- **Monthly wage** = month's wage ÷ days in the month × (days present + ½ for each half day), the same as daily wage. Days that are not marked are not paid. To pay Sundays / holidays, mark them Present.
+- New **✓ All present** button next to the date. It marks everyone not yet marked for that day as Present in one tap; people already marked are left as they are.
+
+## 2. Attendance page — Sathish's (and others') attendance not showing
+- **Engineer-wise totals** and the **month calendar** used to show only active staff, and never a Super Admin. Anyone who was a Super Admin, made inactive, or marked deleted disappeared, even with punches that month. They now show **everyone who punched in that month**, plus all active staff.
+- **Mark attendance (day list)** also shows anyone who punched that day, even if made inactive later.
+- **Attendance history for one person** now works for the Super Admin too (before, only Admin).
+
+## 3. Punch in / punch out "sometimes not working" — causes found and fixed
+- **Sales staff got "📍 Your location is off" when punching in**, mostly right after opening the page. The punch had a GPS location, but a second background location check had not got a reading yet. Punch in / out send and check their own GPS, so that second check no longer blocks them.
+- **Marked absent, then came to work:** punch-in was refused with "Already checked in today". It now works and fills in that day.
+- **Punch out after midnight** (working or travelling late): it said "No check-in found for today". Until 6 am you can now punch out of yesterday's day (it asks why so late, like after 7:30 pm).
+- **Capture button did nothing** if pressed before the camera had started. It now waits for the camera. If the camera can't open, a **"📁 Choose / take photo"** button appears (phones block opening the picker automatically).
+- **Punch out did nothing** when the phone or browser blocked pop-up questions. "Punch out now?" is now an in-page box, and a second tap while it checks is ignored.
+- **Weak or no internet** used to show "Failed to fetch". It now says "No internet connection — check your mobile data / Wi-Fi and press the button again", and the photo is kept.
+- **Double tap or slow-network retry** could make two punch-ins. Now only one is saved, and the second shows "You are already punched in today (at 9:12 AM)" instead of an error.
+- Location: when the phone's GPS is slow, a location the page got in the last 3 minutes is used instead of failing.
+
+## 4. Quotations
+- **Create Quotation** clears the form and now shows the **next quotation number** (it was left blank).
+- **Pressing Save again** after saving (for example after fixing a typo) used to fail with "Quotation number … is already in use". It now updates the same quotation.
+- **Convert to TMS / APJ** (loading a quotation as a copy) could crash when a price or quantity was a number. Fixed.
+
+## 5. Whole-project bug sweep
+- Every PHP and JavaScript file checked for errors: all clean.
+- Every API route checked against its code. 3 broken routes (`/api/tracking/unread`, `/read`, `/read-all`) pointed at code that never existed and crashed with a server error. Nothing used them; they are removed.
+- 217 read-only API addresses called as Admin and as a Sales user: no crashes.
+- All 55 pages opened as Admin and as a Sales user, on a computer and on a phone: no script errors, no failed API calls, no sideways scrolling on phones.
+
 # Update — 23 Dec (3): Office cleaners month table on phones
 
 **Upload:** `crm/` only (or the whole zip), then press **Ctrl+Shift+R** once. No database changes.

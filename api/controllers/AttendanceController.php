@@ -77,6 +77,29 @@ class AttendanceController
         return $file;
     }
 
+    /**
+     * v11.89: the attendance row to punch out / ping against — today's row, or, before 6 am, yesterday's
+     * row that was punched in but not out (working / travelling past midnight).
+     */
+    private static function openRecord(string $userId): ?array
+    {
+        $s = db()->prepare('SELECT * FROM `Attendance` WHERE userId=? AND date>=? AND date<? ORDER BY checkIn IS NULL, createdAt LIMIT 1');
+        $s->execute([$userId, start_of_day(), start_of_day_plus(1)]);
+        $r = $s->fetch() ?: null;
+        if ((!$r || !$r['checkIn']) && (int) date('G', self::nowTs()) < 6) {
+            $y = db()->prepare('SELECT * FROM `Attendance` WHERE userId=? AND date>=? AND date<? AND checkIn IS NOT NULL AND checkOut IS NULL LIMIT 1');
+            $y->execute([$userId, start_of_day(date('Y-m-d', strtotime('-1 day'))), start_of_day()]);
+            $yr = $y->fetch();
+            if ($yr) return $yr;
+        }
+        return $r;
+    }
+    /** One punch at a time per person (a double tap or a retry on a slow network must not make two rows). */
+    private static function punchLock(string $userId): void
+    {
+        try { $l = db()->prepare('SELECT GET_LOCK(?, 8)'); $l->execute(['crm-punch-' . $userId]); } catch (Throwable $e) {}
+    }
+
     // POST /api/attendance/checkin — { lat, lng, photo: data:image/jpeg;base64,... }
     public function checkIn(): void
     {
@@ -84,9 +107,12 @@ class AttendanceController
         $b = request_body();
         $start = start_of_day(); $end = start_of_day_plus(1);
 
-        $s = db()->prepare('SELECT id FROM `Attendance` WHERE userId=? AND date>=? AND date<? LIMIT 1');
+        self::punchLock($auth['id']);
+        $s = db()->prepare('SELECT id, checkIn FROM `Attendance` WHERE userId=? AND date>=? AND date<? ORDER BY checkIn IS NULL LIMIT 1');
         $s->execute([$auth['id'], $start, $end]);
-        if ($s->fetch()) sendError('Already checked in today.', 400);
+        $had = $s->fetch();
+        if ($had && $had['checkIn']) sendError('You are already punched in today (at ' . fmt_ampm($had['checkIn']) . ').', 409);
+        // a row without a punch (e.g. marked absent earlier) is filled in by this punch, not refused
 
         $win = $this->window($auth['id']);
         if (!$win['canPunchIn']) {
@@ -107,14 +133,19 @@ class AttendanceController
         if ($lat === null || $lng === null) {
             sendError('Location is required to punch in. Turn on location (GPS) on your device and allow this site to use it, then try again.', 400);
         }
-        $id = gen_id();
+        $id = $had ? $had['id'] : gen_id();
         $photoName = self::savePhoto($id, $bin, $ext);
         $late = date('H:i', self::nowTs()) >= self::ON_TIME_UNTIL ? (int) floor((self::nowTs() - strtotime(date('Y-m-d') . ' ' . self::ON_TIME_UNTIL)) / 60) : 0;
-        db()->prepare(
-            'INSERT INTO `Attendance` (id,userId,date,checkIn,checkInLat,checkInLng,checkInPhoto,lateMinutes,lateRequestId,status,createdAt,updatedAt)
-             VALUES (?,?,?,?,?,?,?,?,?,\'PRESENT\',?,?)'
-        )->execute([$id, $auth['id'], $start, now_sql(), $lat, $lng, $photoName, $late ?: null,
-                    ($win['phase'] === 'LOCKED' && $win['request']) ? $win['request']['id'] : null, now_sql(), now_sql()]);
+        $reqId = ($win['phase'] === 'LOCKED' && $win['request']) ? $win['request']['id'] : null;
+        if ($had) {
+            db()->prepare("UPDATE `Attendance` SET checkIn=?,checkInLat=?,checkInLng=?,checkInPhoto=?,lateMinutes=?,lateRequestId=?,status='PRESENT',updatedAt=? WHERE id=?")
+                ->execute([now_sql(), $lat, $lng, $photoName, $late ?: null, $reqId, now_sql(), $id]);
+        } else {
+            db()->prepare(
+                'INSERT INTO `Attendance` (id,userId,date,checkIn,checkInLat,checkInLng,checkInPhoto,lateMinutes,lateRequestId,status,createdAt,updatedAt)
+                 VALUES (?,?,?,?,?,?,?,?,?,\'PRESENT\',?,?)'
+            )->execute([$id, $auth['id'], $start, now_sql(), $lat, $lng, $photoName, $late ?: null, $reqId, now_sql(), now_sql()]);
+        }
 
         $s2 = db()->prepare('SELECT * FROM `Attendance` WHERE id=? LIMIT 1'); $s2->execute([$id]);
         $rec = $s2->fetch();
@@ -129,11 +160,10 @@ class AttendanceController
         $b = request_body();
         $start = start_of_day(); $end = start_of_day_plus(1);
 
-        $s = db()->prepare('SELECT * FROM `Attendance` WHERE userId=? AND date>=? AND date<? LIMIT 1');
-        $s->execute([$auth['id'], $start, $end]);
-        $record = $s->fetch();
-        if (!$record) sendError('No check-in found for today.', 400);
-        if ($record['checkOut']) sendError('Already checked out today.', 400);
+        self::punchLock($auth['id']);
+        $record = self::openRecord($auth['id']);
+        if (!$record || !$record['checkIn']) sendError('No punch-in found for today — punch in first.', 400);
+        if ($record['checkOut']) sendError('You are already punched out today (at ' . fmt_ampm($record['checkOut']) . ').', 409);
 
         $checkInTs = strtotime($record['checkIn']);
         $hours = round((time() - $checkInTs) / 3600, 2);
@@ -212,7 +242,7 @@ class AttendanceController
         $from  = (new DateTime("$year-" . ($month+1) . "-01 00:00:00"))->format('Y-m-d H:i:s');
         $to    = (new DateTime("$year-" . ($month+1) . "-01 00:00:00"))->modify('+1 month')->format('Y-m-d H:i:s');
 
-        $targetUserId = ($auth['role'] === 'ADMIN' && qp('userId')) ? qp('userId') : $auth['id'];
+        $targetUserId = (in_array($auth['role'], ['ADMIN', 'SUPER_ADMIN'], true) && qp('userId')) ? qp('userId') : $auth['id'];
         $where = ['a.userId=?','a.date>=?','a.date<?']; $params = [$targetUserId,$from,$to];
         if (qp('status')) { $where[] = 'a.status=?'; $params[] = qp('status'); }
         $w = 'WHERE ' . implode(' AND ', $where);
@@ -237,6 +267,26 @@ class AttendanceController
 
     // GET /api/attendance/all — admin only. Every user's punch in/out, grouped date-wise
     // (most recent date first), for the attendance register view.
+    /**
+     * v11.89: the people for a month list — every active employee (not the Super Admin), PLUS anyone
+     * who punched or was marked in that month (a Super Admin who punches, someone made inactive or
+     * removed later), so nobody's attendance goes missing from the totals / calendar.
+     */
+    private static function monthUsers(string $from, string $to, string $cols = 'id, name, role, department'): array
+    {
+        try {
+            $s = db()->prepare("SELECT $cols FROM `User` u WHERE (u.isActive=1 AND u.deletedAt IS NULL AND u.role<>'SUPER_ADMIN')
+                OR u.id IN (SELECT DISTINCT a.userId FROM `Attendance` a WHERE a.date>=? AND a.date<?) ORDER BY u.name");
+            $s->execute(["$from 00:00:00", "$to 00:00:00"]);
+        } catch (Throwable $e) {
+            $cols2 = preg_replace('/,\s*(u\.)?(employeeCode|dateOfJoining)/', '', $cols);
+            $s = db()->prepare("SELECT $cols2 FROM `User` u WHERE (u.isActive=1 AND u.role<>'SUPER_ADMIN')
+                OR u.id IN (SELECT DISTINCT a.userId FROM `Attendance` a WHERE a.date>=? AND a.date<?) ORDER BY u.name");
+            $s->execute(["$from 00:00:00", "$to 00:00:00"]);
+        }
+        return $s->fetchAll();
+    }
+
     // GET /api/attendance/summary?month=&year=   Admin: each employee's month — present, half days,
     // absent, on leave, not marked (working days Mon–Sat so far), total / average hours.
     public function summary(): void
@@ -249,8 +299,7 @@ class AttendanceController
         $last = min(date('Y-m-d'), date('Y-m-d', strtotime("$to -1 day")));
         $workDays = 0;
         for ($d = $from; $d <= $last; $d = date('Y-m-d', strtotime("$d +1 day"))) if (date('N', strtotime($d)) !== '7') $workDays++;
-        try { $users = db()->query("SELECT id, name, role, department FROM `User` WHERE isActive=1 AND deletedAt IS NULL AND role<>'SUPER_ADMIN' ORDER BY name")->fetchAll(); }
-        catch (Throwable $e) { $users = db()->query("SELECT id, name, role, department FROM `User` WHERE isActive=1 AND role<>'SUPER_ADMIN' ORDER BY name")->fetchAll(); }
+        $users = self::monthUsers($from, $to);
         $s = db()->prepare("SELECT userId, SUM(status='PRESENT') p, SUM(status='HALF_DAY') h, SUM(status='ABSENT') a, SUM(COALESCE(workingHours,0)) hrs,
                                    SUM(workingHours IS NOT NULL AND workingHours>0) wd
                             FROM `Attendance` WHERE date>=? AND date<? GROUP BY userId");
@@ -300,10 +349,15 @@ class AttendanceController
         $from = sprintf('%04d-%02d-01', $y, $m); $n = (int) date('t', strtotime($from));
         $to = date('Y-m-d', strtotime("$from +1 month")); $today = date('Y-m-d');
         $only = $isAdmin ? (string) qp('userId', '') : $auth['id'];
-        $sql = "SELECT id, name, role, department, employeeCode, dateOfJoining FROM `User` WHERE isActive=1" . ($only !== '' ? ' AND id=?' : " AND role<>'SUPER_ADMIN'");
-        try { $st = db()->prepare($sql . ($only === '' ? ' AND deletedAt IS NULL' : '') . ' ORDER BY name'); $st->execute($only !== '' ? [$only] : []); }
-        catch (Throwable $e) { $st = db()->prepare(str_replace(', employeeCode, dateOfJoining', '', $sql) . ' ORDER BY name'); $st->execute($only !== '' ? [$only] : []); }
-        $users = $st->fetchAll();
+        if ($only !== '') {
+            // one person (themselves, or the one an admin picked) — shown even if made inactive later
+            $sql = "SELECT id, name, role, department, employeeCode, dateOfJoining FROM `User` WHERE id=?";
+            try { $st = db()->prepare($sql); $st->execute([$only]); }
+            catch (Throwable $e) { $st = db()->prepare(str_replace(', employeeCode, dateOfJoining', '', $sql)); $st->execute([$only]); }
+            $users = $st->fetchAll();
+        } else {
+            $users = self::monthUsers($from, $to, 'u.id, u.name, u.role, u.department, u.employeeCode, u.dateOfJoining');
+        }
         if (!$users) sendSuccess(['month' => $m, 'year' => $y, 'days' => $n, 'users' => []]);
         $ids = array_column($users, 'id'); $in = implode(',', array_fill(0, count($ids), '?'));
         $a = db()->prepare("SELECT userId, DATE(date) d, checkIn, checkOut, workingHours, status, markedById FROM `Attendance` WHERE userId IN ($in) AND date>=? AND date<?");
@@ -421,7 +475,9 @@ class AttendanceController
         new LeaveController();   // makes sure the Leave table has its newer columns
         $d = substr((string) qp('date', date('Y-m-d')), 0, 10);
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) $d = date('Y-m-d');
-        $users = db()->query("SELECT id, name, role, department FROM `User` WHERE isActive=1 ORDER BY FIELD(role,'SALES_ENGINEER','SALES','MANAGER','ACCOUNTS','ADMIN','SUPER_ADMIN'), name")->fetchAll();
+        $us = db()->prepare("SELECT id, name, role, department FROM `User` WHERE isActive=1 OR id IN (SELECT userId FROM `Attendance` WHERE DATE(date)=?)
+            ORDER BY FIELD(role,'SALES_ENGINEER','SALES','MANAGER','ACCOUNTS','ADMIN','SUPER_ADMIN'), name");
+        $us->execute([$d]); $users = $us->fetchAll();
         $a = db()->prepare('SELECT a.id, a.userId, a.checkIn, a.checkOut, a.workingHours, a.status, a.markedById, a.markedAt, a.markedReason, m.name AS markedByName
             FROM `Attendance` a LEFT JOIN `User` m ON m.id=a.markedById WHERE DATE(a.date)=?'); $a->execute([$d]);
         $att = []; foreach ($a->fetchAll() as $r) $att[$r['userId']] = $r;
@@ -610,10 +666,7 @@ class AttendanceController
     public function today(): void
     {
         $auth = authenticate();
-        $start = start_of_day(); $end = start_of_day_plus(1);
-        $s = db()->prepare('SELECT * FROM `Attendance` WHERE userId=? AND date>=? AND date<? LIMIT 1');
-        $s->execute([$auth['id'], $start, $end]);
-        $rec = $s->fetch() ?: null;
+        $rec = self::openRecord($auth['id']);
         $fx = null;
         if ($rec) { try { $f = db()->prepare('SELECT openingMeter, closingMeter FROM `FuelExpense` WHERE attendanceId=? LIMIT 1'); $f->execute([$rec['id']]); $fx = $f->fetch() ?: null; } catch (PDOException $e) {} }
         sendSuccess(['record' => $rec, 'window' => $this->window($auth['id']),
@@ -708,6 +761,7 @@ class AttendanceController
     {
         $now = date('H:i', self::nowTs());
         $phase = $now < self::OUT_FROM ? 'EARLY' : ($now < self::OUT_UNTIL ? 'WINDOW' : 'LATE');
+        if (substr((string) $record['checkIn'], 0, 10) < date('Y-m-d', self::nowTs())) $phase = 'LATE';   // past midnight
         $p = db()->prepare('SELECT lat, lng, accuracy, capturedAt FROM `LocationPing` WHERE attendanceId=? ORDER BY capturedAt');
         $p->execute([$record['id']]);
         $pts = $p->fetchAll();
@@ -738,11 +792,9 @@ class AttendanceController
     public function punchOutCheck(): void
     {
         $auth = authenticate();
-        $s = db()->prepare('SELECT * FROM `Attendance` WHERE userId=? AND date>=? AND date<? LIMIT 1');
-        $s->execute([$auth['id'], start_of_day(), start_of_day_plus(1)]);
-        $r = $s->fetch();
-        if (!$r || !$r['checkIn']) sendError('No check-in found for today.', 400);
-        if ($r['checkOut']) sendError('Already checked out today.', 400);
+        $r = self::openRecord($auth['id']);
+        if (!$r || !$r['checkIn']) sendError('No punch-in found for today — punch in first.', 400);
+        if ($r['checkOut']) sendError('You are already punched out today (at ' . fmt_ampm($r['checkOut']) . ').', 409);
         sendSuccess(self::outCheck($auth['id'], $r));
     }
 
@@ -753,12 +805,8 @@ class AttendanceController
         $b = request_body();
         if (!isset($b['lat'],$b['lng'])) sendError('lat and lng are required.', 400);
 
-        $start = start_of_day(); $end = start_of_day_plus(1);
-        $s = db()->prepare(
-            'SELECT id FROM `Attendance` WHERE userId=? AND date>=? AND date<? AND checkIn IS NOT NULL AND checkOut IS NULL LIMIT 1'
-        );
-        $s->execute([$auth['id'], $start, $end]);
-        $rec = $s->fetch();
+        $open = self::openRecord($auth['id']);
+        $rec = $open && $open['checkIn'] && !$open['checkOut'] ? ['id' => $open['id']] : null;
         if (!$rec) sendError('No active check-in session. Punch in first.', 400);
 
         // A point the phone kept while it had no network is sent later with the time it was taken ("at", ms):

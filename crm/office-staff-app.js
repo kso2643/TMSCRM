@@ -98,7 +98,7 @@
       el('div', { class: 'oh-tools' }, [monthIn,
         el('button', { class: 'oh-btn', type: 'button', id: 'oh-csv', text: '⬇ Excel', onclick: csv }),
         el('button', { class: 'oh-btn pri', type: 'button', id: 'oh-add', text: '＋ Add person', onclick: function () { personDialog(null); } })])]));
-    box.appendChild(el('div', { class: 'oh-hint', text: 'For people who don\'t log in. Daily wage = wage × days present (half day = ½). Monthly wage = month\'s wage ÷ days in the month × days paid (all days except absent; half day = ½).' }));
+    box.appendChild(el('div', { class: 'oh-hint', text: 'For people who don\'t log in. Daily wage = wage × days present (half day = ½). Monthly wage = month\'s wage ÷ days in the month × days present (half day = ½). Days not marked are not paid — mark Sundays / holidays Present to pay them.' }));
     box.appendChild(body);
 
     monthIn.addEventListener('change', function () {
@@ -134,7 +134,15 @@
         return;
       }
       // ── mark one day ──
-      body.appendChild(el('div', { class: 'oh-sec' }, ['Mark attendance for', dateIn, el('span', { style: 'text-transform:none;font-weight:500', text: nice(S.date) })]));
+      // v11.89: days not marked are not paid, so one tap marks everyone still unmarked on this date present
+      var todo = d.people.filter(function (p) { return p.active && !p.days[S.date] && !(p.joinedOn && S.date < p.joinedOn); });
+      var allBtn = todo.length ? el('button', { class: 'oh-btn sm', type: 'button', id: 'oh-all-present', style: 'text-transform:none;letter-spacing:0', text: '✓ All present (' + todo.length + ' not marked)', onclick: function () {
+        allBtn.disabled = true;
+        todo.reduce(function (pr, p) { return pr.then(function () { return api('PUT', '/office-staff/' + encodeURIComponent(p.id) + '/day', { date: S.date, status: 'PRESENT' }); }); }, Promise.resolve())
+          .then(function () { toast(todo.length + ' marked present on ' + nice(S.date)); load(); })
+          .catch(function (e) { toast(e.message, true); load(); });
+      } }) : null;
+      body.appendChild(el('div', { class: 'oh-sec' }, ['Mark attendance for', dateIn, el('span', { style: 'text-transform:none;font-weight:500', text: nice(S.date) }), allBtn]));
       var rows = el('div', { class: 'oh-rows' });
       d.people.forEach(function (p) {
         var cur = p.days[S.date] || '';
@@ -203,7 +211,7 @@
 
     function calcText(p) {
       var w = p.month;
-      if (p.wageType === 'MONTHLY') return rs(p.wage) + ' ÷ ' + w.daysInMonth + ' days = ' + rs(w.perDay) + ' a day × ' + w.paidDays + ' days paid (' + w.daysSoFar + ' days so far − ' + w.absent + ' absent' + (w.half ? ' − ½ × ' + w.half + ' half days' : '') + ') = ' + rs(w.earned);
+      if (p.wageType === 'MONTHLY') return rs(p.wage) + ' ÷ ' + w.daysInMonth + ' days = ' + rs(w.perDay) + ' a day × ' + w.paidDays + ' days (' + w.present + ' present' + (w.half ? ' + ½ × ' + w.half + ' half days' : '') + ') = ' + rs(w.earned);
       return rs(p.wage) + ' a day × ' + w.paidDays + ' days (' + w.present + ' present' + (w.half ? ' + ½ × ' + w.half + ' half days' : '') + ') = ' + rs(w.earned);
     }
 
@@ -273,7 +281,7 @@
           .catch(function (e) { err.textContent = e.message; save.disabled = false; });
       } });
       var bg = modal([el('h3', { text: 'Pay ' + p.name + ' — ' + new Date(S.month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) }),
-        el('div', { class: 'oh-calc', id: 'oh-p-calc' }, [el('div', { text: calcText(p) }), el('div', { text: 'Paid so far ' + rs(w.paid) + ' · Balance ' + rs(w.balance) + (w.notMarked ? ' · ' + w.notMarked + ' day(s) not marked yet' : '') })]),
+        el('div', { class: 'oh-calc', id: 'oh-p-calc' }, [el('div', { text: calcText(p) }), el('div', { text: 'Paid so far ' + rs(w.paid) + ' · Balance ' + rs(w.balance) + (w.notMarked ? ' · ' + w.notMarked + ' day(s) not marked — not paid' : '') })]),
         (p.pays || []).length ? list : null,
         el('div', { class: 'oh-g' }, [el('div', {}, [el('label', { text: 'Amount (₹)' }), amt]), el('div', {}, [el('label', { text: 'Type' }), kind])]),
         el('div', { class: 'oh-g' }, [el('div', {}, [el('label', { text: 'Paid on' }), on]), el('div', {}, [el('label', { text: 'Note' }), note])]),

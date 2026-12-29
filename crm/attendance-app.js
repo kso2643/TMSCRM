@@ -21,10 +21,13 @@
     return fetch(API + '/api' + path, {
       method: method, headers: { Authorization: 'Bearer ' + (token() || ''), 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined
+    }).catch(function () {
+      // no reply at all: no internet / weak signal (v11.89 — was a bare "Failed to fetch")
+      var e = new Error('No internet connection — check your mobile data / Wi-Fi and press the button again.'); e.net = true; throw e;
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (r.status === 401) location.href = '/login/';
-        if (!r.ok || j.success === false) throw new Error((j && j.message) || 'Request failed (' + r.status + ')');
+        if (!r.ok || j.success === false) { var e = new Error((j && j.message) || 'Request failed (' + r.status + ')'); e.status = r.status; throw e; }
         return j;
       });
     });
@@ -107,10 +110,16 @@
         er.geo = { code: e && e.code };
         reject(er);
       }
+      // a fix the page already has (crm-global keeps one for field staff), if it's at most 3 min old
+      function recent() {
+        try { var f = window.CRMGeo && window.CRMGeo.state().fix; if (f && Date.now() - f.t < 180000) return { latitude: f.lat, longitude: f.lng, accuracy: f.acc }; } catch (x) {}
+        return null;
+      }
       navigator.geolocation.getCurrentPosition(function (p) { resolve(p.coords); }, function (e) {
         if (e && e.code === 1) return fail(e);
-        navigator.geolocation.getCurrentPosition(function (p) { resolve(p.coords); }, fail, { enableHighAccuracy: false, timeout: 20000, maximumAge: 120000 });
-      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+        navigator.geolocation.getCurrentPosition(function (p) { resolve(p.coords); }, function (e2) { var r = recent(); if (r) resolve(r); else fail(e2); },
+          { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+      }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
     });
   }
 
@@ -142,26 +151,35 @@
       v.srcObject = state.stream; cam.appendChild(v); v.play().catch(function () {});
       shoot.textContent = '● Capture';
       shoot.onclick = function () {
-        if (!v.videoWidth) return;
-        state.photo = shrink(v); stopCam(); idle(); shoot.onclick = start; render();
+        // the camera can take a moment to start — wait up to 4 s instead of doing nothing (v11.89)
+        var tries = 0;
+        (function snap() {
+          if (v.videoWidth) { state.photo = shrink(v); stopCam(); idle(); shoot.onclick = start; render(); return; }
+          if (++tries > 20) { toast('The camera did not start — press ↺ and try again, or use "Choose photo".', 'err'); stopCam(); idle(); shoot.onclick = start; showPick(); return; }
+          shoot.textContent = 'Starting camera…'; v.play().catch(function () {}); setTimeout(snap, 200);
+        })();
       };
     }
+    // a file picker can only be opened straight from a tap, so after the camera fails show a button for it
+    var pick = el('label', { class: 'at-btn', for: 'at-photo-file', id: 'at-photo-pick', style: 'display:none;cursor:pointer', text: '📁 Choose / take photo' });
+    function showPick() { pick.style.display = ''; }
     function start() {
       if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
         navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 } }, audio: false })
           .then(function (s) { state.stream = s; live(); })
-          .catch(function () { file.click(); });
-      } else file.click();
+          .catch(function () { try { file.click(); } catch (e) {} showPick(); toast('Camera not available here — tap "Choose / take photo".', 'err'); });
+      } else { file.click(); showPick(); }
     }
     file.addEventListener('change', function () {
       var f = file.files && file.files[0]; if (!f) return;
       var img = new Image();
       img.onload = function () { state.photo = shrink(img); URL.revokeObjectURL(img.src); file.value = ''; idle(); render(); };
+      img.onerror = function () { file.value = ''; toast('That photo could not be opened — take it again.', 'err'); };
       img.src = URL.createObjectURL(f);
     });
     shoot.onclick = start;
     idle();
-    return el('div', {}, [cam, el('div', { class: 'at-row' }, [shoot, file])]);
+    return el('div', {}, [cam, el('div', { class: 'at-row' }, [shoot, pick, file])]);
   }
 
   // Odometer reading: required at punch in and punch out for field staff (state.odoRequired).
@@ -279,7 +297,7 @@
       var hadOdo = state.odo; state.odo = '';
       if (!hadOdo) meter('open');
       return load();
-    }).catch(function (e) { locFail(e, 'in'); })
+    }).catch(function (e) { if (e && e.status === 409) { toast(e.message); state.photo = null; return load(); } locFail(e, 'in'); })
       .then(function () { state.busy = false; render(); });
   }
   // ── punch out (v11.47): km by GPS, 6:30–7:00 pm window, late reason, phone / GPS-off reason + km ──
@@ -369,12 +387,27 @@
     if (!state.photo) { toast('Take a photo first.', 'err'); return; }
     if (!odoOk()) { toast('Enter the closing odometer reading.', 'err'); return; }
     // check again: it may have gone past 7 pm, or a new GPS gap may show
+    if (state.checking) return;          // a second tap while it checks
+    state.checking = true;
     loadOutCheck().then(function () {
+      state.checking = false;
       var miss = outMissing();
       if (miss) { var ob = punchBox.querySelector('#at-outbox'); if (ob) ob.replaceWith(outBox()); toast(miss, 'err'); return; }
-      var c = state.outChk;
-      if (!confirm('Punch out now?')) return;
-      doPunchOut();
+      askYesNo('Punch out now?', 'Punch out').then(function (yes) { if (yes) doPunchOut(); });
+    });
+  }
+  // in-page yes / no box — the browser's confirm() can be switched off on a phone, and then punch out did nothing (v11.89)
+  function askYesNo(text, yesText) {
+    return new Promise(function (res) {
+      var m;
+      function done(v) { m.remove(); res(v); }
+      m = el('div', { class: 'at-modal', id: 'at-confirm', onclick: function (e) { if (e.target === m) done(false); } }, [
+        el('div', { style: 'background:#fff;color:#0f172a;border-radius:.9rem;padding:1.1rem;max-width:340px;width:100%;text-align:center;font-size:1rem' }, [
+          el('div', { style: 'font-weight:600;margin-bottom:.9rem', text: text }),
+          el('div', { class: 'at-row', style: 'justify-content:center' }, [
+            el('button', { class: 'at-btn', type: 'button', id: 'at-confirm-no', text: 'Cancel', onclick: function () { done(false); } }),
+            el('button', { class: 'at-btn out', type: 'button', id: 'at-confirm-yes', text: yesText || 'Yes', onclick: function () { done(true); } })])])]);
+      document.body.appendChild(m);
     });
   }
   function doPunchOut() {
@@ -386,7 +419,7 @@
         manualKm: o.manualKm || undefined, manualKmReason: o.manualReason || undefined, kmDiffReason: o.kmReason || undefined });
     })
       .then(function (j) { toast(j.message || 'Punched out'); state.photo = null; var hadOdo = state.odo; state.odo = ''; state.outChk = null; if (!hadOdo) meter('close'); return load(); })
-      .catch(function (e) { locFail(e, 'out'); })
+      .catch(function (e) { if (e && e.status === 409) { toast(e.message); state.photo = null; return load(); } locFail(e, 'out'); })
       .then(function () { state.busy = false; render(); });
   }
   function mapLink(lat, lng, label) {

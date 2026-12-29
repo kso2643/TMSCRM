@@ -1778,7 +1778,7 @@ body.theme-apj { background: #0a1628; }
   color: var(--muted, #64748b);
 }
 </style>
-<script src="/fuel-expense-app.js?v=20261223c" defer></script><script src="/attendance-all-app.js?v=20261223c" defer></script><script src="/appointments-reminder-app.js?v=20261223c" defer></script><script src="/crm-global.js?v=20261223c" defer></script><script src="/product-suggest.js?v=20261223c" defer></script><script src="/quote-notes.js?v=20261223c" defer></script><script src="/quote-firm.js?v=20261223c" defer></script><script src="/quote-extras.js?v=20261223c" defer></script><script src="/quote-mail.js?v=20261223c" defer></script><script src="/pdf-view.js?v=20261223c" defer></script><script src="/quote-draft.js?v=20261223c" defer></script><script src="/quote-sign.js?v=20261223c" defer></script><link rel="stylesheet" href="/motion.css?v=20261223c"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
+<script src="/fuel-expense-app.js?v=20261229a" defer></script><script src="/attendance-all-app.js?v=20261229a" defer></script><script src="/appointments-reminder-app.js?v=20261229a" defer></script><script src="/crm-global.js?v=20261229a" defer></script><script src="/product-suggest.js?v=20261229a" defer></script><script src="/quote-notes.js?v=20261229a" defer></script><script src="/quote-firm.js?v=20261229a" defer></script><script src="/quote-extras.js?v=20261229a" defer></script><script src="/quote-mail.js?v=20261229a" defer></script><script src="/pdf-view.js?v=20261229a" defer></script><script src="/quote-draft.js?v=20261229a" defer></script><script src="/quote-sign.js?v=20261229a" defer></script><link rel="stylesheet" href="/motion.css?v=20261229a"/><script>try{if(window.innerWidth>=1024&&localStorage.getItem('crm_token'))document.documentElement.classList.add('crm-docked-early')}catch(e){}</script><script>
 /* v11.59: unit of measure next to MOQ / Qty (Pcs, Ltr for oil, Kg…) — saved with each item, shown as "5 Ltr" */
 window.QU_UNITS = [['PCS','Pcs'],['NOS','Nos'],['SET','Set'],['BOX','Box'],['PKT','Pkt'],['PAIR','Pair'],['LTR','Ltr'],['ML','ml'],['KG','Kg'],['GM','g'],['MTR','Mtr'],['ROLL','Roll']];
 window.quUnitLabel = function (u) { u = String(u || 'PCS').toUpperCase(); var f = window.QU_UNITS.filter(function (x) { return x[0] === u; })[0]; return f ? f[1] : u; };
@@ -2389,7 +2389,9 @@ function quotationServerToLocal(q) {
                 // the number the server gave (with the engineer's initials, and -R1/-R2 when prices were revised)
                 const qn = saved && saved.data && saved.data.quotation && saved.data.quotation.quotationNumber;
                 if (qn) { gid("meta-no").value = qn; try { setText("q-meta-no", qn); } catch (e) {} }
-                editingQuotationId = null;
+                // keep the saved quotation open: pressing Save again updates it (it used to try to make a second
+                // quotation with the same number → "already in use") — v11.89. "Create quotation" starts a new one.
+                editingQuotationId = (saved && saved.data && saved.data.quotation && saved.data.quotation.id) || null;
                 alert("Quotation Saved Successfully ✅" + (qn ? "\nQuotation No. " + qn : ""));
                 tms_loadCompletedQuotations();
             } catch (e) {
@@ -2727,7 +2729,7 @@ function quotationServerToLocal(q) {
 
         /* ── helpers ── */
         function esc(s) {
-            return (s || "").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+            return String(s == null ? "" : s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");   // numbers too (v11.89)
         }
         function v(id) {
             const el = gid(id);
@@ -3796,6 +3798,8 @@ curY += 10;
     tms_addItem();   // one empty line to fill
     try { localStorage.removeItem('crm_quote_draft_v1'); } catch (e) {}
     var bar = document.getElementById('qd-bar'); if (bar) bar.remove();
+    // the next quotation no. again (it was cleared above) — v11.89
+    if (window.QuoteFirm && window.QuoteFirm.refreshNo) try { window.QuoteFirm.refreshNo('TMS'); } catch (e) {}
     tms_showSection('create-section');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(function () { var n = gid('to-name'); if (n) n.focus(); }, 300);
@@ -4200,7 +4204,7 @@ function showToast(msg, icon = '✅') {
 }
 
 /* ─────── HELPERS ─────── */
-function esc(s) { return (s || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function esc(s) { return String(s == null ? '' : s).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }   // numbers too (v11.89)
 function v(id) { const el = gid(id); return el ? el.value.trim() : ''; }
 function setText(id, val) { const el = gid(id); if (el) el.textContent = val; }
 function setHTML(id, val) { const el = gid(id); if (el) el.innerHTML = val; }
@@ -4464,7 +4468,8 @@ async function apj_saveQuotation() {
     // the number the server gave (with the engineer's initials, and -R1/-R2 when prices were revised)
     const qn = saved && saved.data && saved.data.quotation && saved.data.quotation.quotationNumber;
     if (qn) { const f = gid('meta-no'); if (f) { f.value = qn; f.dispatchEvent(new Event('input', { bubbles: true })); } }
-    editingQuotationId = null;
+    // keep the saved quotation open: Save again updates it instead of failing with "number already in use" (v11.89)
+    editingQuotationId = (saved && saved.data && saved.data.quotation && saved.data.quotation.id) || null;
     showToast('Quotation saved!' + (qn ? ' No. ' + qn : ''), '💾');
   } catch (e) {
     showToast('Could not save: ' + e.message, '⚠️');
@@ -5453,6 +5458,8 @@ async function apj_handleQuotationPdfUpload(file) {
     apj_addItem();   // one empty line to fill
     try { localStorage.removeItem('crm_quote_draft_v1'); } catch (e) {}
     var bar = document.getElementById('qd-bar'); if (bar) bar.remove();
+    // the next quotation no. again (it was cleared above) — v11.89
+    if (window.QuoteFirm && window.QuoteFirm.refreshNo) try { window.QuoteFirm.refreshNo('APJ'); } catch (e) {}
     apj_showSection('create');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setTimeout(function () { var n = gid('to-name'); if (n) n.focus(); }, 300);

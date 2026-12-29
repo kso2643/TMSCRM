@@ -15,7 +15,9 @@ class LocationGuard
 {
     public const ROLES = ['SALES', 'SALES_ENGINEER'];
     private const MAX_AGE_SEC = 900;
-    private const OPEN = ['#^auth(/|$)#', '#^breaks/stationary$#', '#^attendance/ping$#', '#^alerts-feed/read-all$#'];
+    // punch in / out carry their own fresh GPS fix in the body and refuse without it, so they don't also
+    // need the page's background fix (that one may not have arrived yet right after the page opens — v11.89)
+    private const OPEN = ['#^auth(/|$)#', '#^breaks/stationary$#', '#^attendance/ping$#', '#^alerts-feed/read-all$#', '#^attendance/(checkin|checkout)$#'];
 
     /** [lat, lng, accuracy, ageSec] from the header, or null. */
     public static function fix(): ?array

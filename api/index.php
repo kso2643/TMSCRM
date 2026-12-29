@@ -1011,9 +1011,7 @@ try {
             $method === 'GET' && $c1 === 'users'   => $ctrl->users(),
             $method === 'GET' && $c1 === 'days'    => $ctrl->days(),
             $method === 'GET' && $c1 === 'history' => $ctrl->history(),
-            $method === 'GET' && $c1 === 'unread' => $ctrl->unread(),
-            $method === 'POST' && $c1 === 'read-all' => $ctrl->readAll(),
-            $method === 'POST' && $c1 === 'read' => $ctrl->readSome(),
+            // (v11.89: removed unread / read-all / read — they pointed at methods that never existed and crashed with a 500)
             $method === 'GET' && $c1 === 'summary' => $ctrl->summary(),
             default => sendError("Route /api/tracking/$c1 not found", 404),
         };
