@@ -442,8 +442,8 @@
         // v11.86: web mail cannot take a picture from a link — the text WITH the logo is copied first: paste it in (Ctrl+A, Ctrl+V)
         // v11.95: the text WITH the logo (inside the mail, not a web link) is copied and the new mail opens with an
         // EMPTY message box — press Ctrl+V there. If copying is not allowed, the plain text goes in as before.
-        var go = function (urlWithText, urlEmpty) { return function () {
-          copyWithLogo(c.body, M.company).then(function (ok) {
+        var go = function (urlWithText, urlEmpty, webLogo) { return function () {
+          copyWithLogo(c.body, M.company, webLogo).then(function (ok) {
             var u = ok ? urlEmpty : urlWithText;
             window.open(u, '_blank');
             if (ok) pasteTip(); else toast('Could not copy the text with the logo — the text is filled in without it.', true);
@@ -463,10 +463,10 @@
           } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-copy-logo': '1', text: '⧉ Copy mail with logo',
           title: 'For Gmail / Outlook in the browser: copies the text with the ' + (M.company || '') + ' logo under the regards — in the mail press Ctrl+A, then Ctrl+V',
-          onclick: function () { copyWithLogo(c.body, M.company).then(function (ok) { toast(ok ? 'Copied with the logo — in the mail press Ctrl+A, then Ctrl+V' : 'Could not copy', !ok); }); } }));
+          onclick: function () { copyWithLogo(c.body, M.company, true).then(function (ok) { toast(ok ? 'Copied with the logo — in the mail press Ctrl+A, then Ctrl+V' : 'Could not copy', !ok); }); } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn pri', 'data-qm-gmail': '1', text: 'Open in Gmail',
           onclick: go('https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject) + '&body=' + enc(c.body),
-                      'https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject)) }));
+                      'https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject), true) }));
         // Outlook: the installed app takes mailto links; the two web Outlooks need different addresses
         // (outlook.office.com only works for work / Microsoft 365 accounts — personal accounts got "HTTP ERROR 500").
         var q0 = 'to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&subject=' + enc(c.subject), q = q0 + '&body=' + enc(c.body);
@@ -497,18 +497,22 @@
     return m ? body.slice(0, m.index).replace(/\s+$/, '') + '\n\n' + reg : String(body || '').replace(/\s+$/, '') + '\n\n' + reg;
   }
   // v11.80: the mail text as HTML with the company logo after the regards — pasted into Gmail / Outlook web
-  function mailHtml(text, co) {
+  // v11.96: Gmail drops pictures that travel inside pasted text (data:) — for Gmail (and "Copy mail with logo") the logo
+  // is the public picture on the API server (/api/quote-mail/logo/tms.png), which Gmail fetches and keeps in the mail.
+  // Outlook on the web keeps the inside picture, so it gets that (no "show pictures" click for the customer).
+  function webLogoUrl(co) { return API + '/api/quote-mail/logo/' + String(co || 'TMS').toLowerCase() + '.png'; }
+  function mailHtml(text, co, webLogo) {
     var esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
     var ls = String(text || '').replace(/\r/g, '').split('\n'), at = -1;
     for (var i = ls.length - 1; i >= 0; i--) if (/^\s*(thanks\s*&\s*regards|regards|best regards|with regards)/i.test(ls[i])) { at = i; for (var j = i + 1; j < ls.length && ls[j].trim(); j++) at = j; break; }
-    var lsrc = logoData[String(co || 'TMS').toLowerCase()] || (location.origin + '/brand/' + String(co || 'TMS').toLowerCase() + '-logo.png');
+    var lsrc = webLogo ? webLogoUrl(co) : (logoData[String(co || 'TMS').toLowerCase()] || webLogoUrl(co));
     var logo = '<img src="' + lsrc + '" alt="' + esc(co || '') + '" height="60" style="height:60px;width:auto;display:block;margin-top:6px;border:0">';
     var out = ls.map(function (l, k) { return esc(l).replace(/ {2,}/g, function (m) { return new Array(m.length).join('&nbsp;') + ' '; }) + '<br>' + (k === at ? logo : ''); }).join('');
     if (at === -1) out += logo;
     return '<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000">' + out + '</div>';
   }
-  function copyWithLogo(text, co) {
-    var html = mailHtml(text, co);
+  function copyWithLogo(text, co, webLogo) {
+    var html = mailHtml(text, co, webLogo);
     if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)
       return navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]).then(function () { return true; }, function () { return legacy(); });
     return Promise.resolve(legacy());
@@ -529,6 +533,7 @@
     setTimeout(function () { if (t.isConnected) t.remove(); }, 25000);
   }
   window.openQuoteMail = openMail;
+  window.__qmMailHtml = mailHtml;   // for the tests
 
   // ── buttons on the saved quotation cards + last mail status ──
   var lastByQ = {};

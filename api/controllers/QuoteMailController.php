@@ -496,6 +496,23 @@ class QuoteMailController
     }
 
     /** the mail text as HTML: same words, same line breaks and spacing; "| a | b |" table lines → a real table */
+    /** GET /api/quote-mail/logo/tms.png | apj.png — PUBLIC (no login): the logo under the regards.
+     *  Gmail removes pictures that travel inside the pasted text (data:), so the mail pasted into Gmail
+     *  points here; Gmail fetches it once and shows it to the customer. Only these two pictures are served. */
+    public function mailLogo(string $name): void
+    {
+        if (!preg_match('#^(tms|apj)\.png$#i', $name, $m)) sendError('Not found.', 404);
+        $f = self::logoFile($m[1]);
+        if (!$f) sendError('No logo.', 404);
+        while (ob_get_level()) ob_end_clean();
+        header('Content-Type: image/png');
+        header('Cache-Control: public, max-age=86400');
+        header('Access-Control-Allow-Origin: *');
+        header('Cross-Origin-Resource-Policy: cross-origin');
+        header('Content-Length: ' . filesize($f));
+        readfile($f); exit;
+    }
+
     /** v11.80: the small mail logo of TMS / APJ (api/assets/mail-logo-*.png), or null */
     public static function logoFile(string $co): ?string
     {

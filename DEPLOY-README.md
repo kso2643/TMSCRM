@@ -1,3 +1,33 @@
+# Update 20261231c — company logo under "Thanks & Regards" in Gmail
+
+## What was wrong
+- Inside the CRM the logo showed under the regards. But the text copied for Gmail carried the logo as a picture embedded in the copied text (a `data:` picture).
+- **Gmail throws those pictures away when you paste.** So the mail in Gmail had the regards but no logo.
+
+## What changed (plain English)
+- **Open in Gmail** (and **⧉ Copy mail with logo**) now copies the logo as a normal picture from our API server:
+  - `https://api.apjtech.in/api/quote-mail/logo/tms.png`
+  - `https://api.apjtech.in/api/quote-mail/logo/apj.png` for APJ
+- Gmail keeps that picture, so the **TMS / APJ logo now appears under Thanks & Regards** after you press Ctrl+V in the new Gmail mail.
+- **Outlook.com / Microsoft 365 Outlook (web)** still get the logo embedded in the copied text, because Outlook keeps that kind of picture.
+- **Outlook app (.eml)** is unchanged and already had the logo built in.
+- The logo address is public, because Gmail must be able to fetch it. It serves **only** the two logo pictures (`tms.png`, `apj.png`); any other name gets "Not found".
+
+## How to use it
+1. Open an approved mail and press **Open in Gmail**.
+2. Gmail opens a new mail with To and Subject filled in.
+3. Click in the empty message box and press **Ctrl + V**.
+4. The text and the logo appear. Attach the downloaded files, then press Send.
+
+## Files
+- `api/index.php`: new route `GET /api/quote-mail/logo/{tms|apj}.png`
+- `api/controllers/QuoteMailController.php`: `mailLogo()` serves `api/assets/mail-logo-*.png`
+- `crm/quote-mail.js`: Gmail and "Copy mail with logo" use the web picture; Outlook web keeps the embedded one
+- All pages are re-stamped `?v=20261231c`.
+
+## Deploy
+Upload the `api` and `crm` folders. Make sure `api/assets/mail-logo-tms.png` and `mail-logo-apj.png` are on the server (they are in the zip).
+
 # Update 20261231b — Quotations page in the CRM look
 
 ## What changed (plain English)

@@ -1129,6 +1129,7 @@ try {
     elseif ($c0 === 'quote-mail') {
         $ctrl = new QuoteMailController();
         match (true) {
+            $method === 'GET'  && $c1 === 'logo' && $c2 !== ''          => $ctrl->mailLogo($c2),   // public: the logo picture under the regards (Gmail shows it)
             $method === 'GET'  && $c1 === 'draft'                       => $ctrl->draft(),
             $method === 'POST' && $c1 === 'upload' && $c2 === ''        => $ctrl->upload(),
             $method === 'GET'  && $c1 === 'upload' && $c2 !== ''        => $ctrl->uploaded($c2),
