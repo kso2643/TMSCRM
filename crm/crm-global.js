@@ -174,6 +174,7 @@
     }
     function add() {
       if (document.getElementById('crm-back')) return true;
+      if (document.getElementById('cs-back')) return true;   // Quotations: its top bar has "← Back" (APJ's own <header> must not get a second one)
       var hd = document.querySelector('header.fixed, header.sticky, header') || document.querySelector('.payroll-nav');
       if (!hd) return hasOwnBack();
       if (!hd.matches('header') && hasOwnBack()) return true;
@@ -2165,7 +2166,8 @@
   function reportButton() {
     var rep = pageReport();
     if (!rep || document.querySelector('[data-page-report]')) return;
-    var qs = Array.prototype.find.call(document.querySelectorAll('header button'), function (b) { return /Quick search/.test(b.textContent || '') && !b.hasAttribute('data-qs-mobile'); });
+    var csb = document.querySelector('#company-switcher .cs-buttons');   // Quotations: in its own top bar, for TMS and APJ alike
+    var qs = csb || Array.prototype.find.call(document.querySelectorAll('header button'), function (b) { return /Quick search/.test(b.textContent || '') && !b.hasAttribute('data-qs-mobile'); });
     // pages with their own top bar (Payroll…): next to the page title instead
     var title = qs ? null : Array.prototype.find.call(document.querySelectorAll('h1.page-title, main h1'), function (h) { return h.offsetParent && !/Checking access/.test(h.textContent || ''); });
     if (!qs && !title) return;

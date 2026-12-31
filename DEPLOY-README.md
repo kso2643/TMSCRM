@@ -1,3 +1,30 @@
+# Update 20261231b — Quotations page in the CRM look
+
+## What changed (plain English)
+- **The Quotations page now looks like the rest of the CRM.** It has the same white top bar, light cards, CRM blue buttons and Inter font as Orders and the other pages.
+- **Top bar.** It now holds Back, the "Quotations" title, Dashboard, Template, Upload Excel and Report. On the right is a neat APJ | TMS switch and Take a break. On laptop screens the switch shows the short names (APJ / TMS) so everything fits on one line.
+- **TMS header.** The logo and title "Quotations" are on the left. One row of buttons sits underneath: **New quotation** (blue), Completed quotations, Load from PDF, Backup, Restore. These replace the five large differently-coloured buttons.
+- **APJ is no longer a dark screen.** It uses the same light look as TMS, with teal kept as APJ's colour. Its header is no longer a second sticky bar, and the duplicate "← Back" button is gone.
+- **Form cards.** Section titles and field labels are now in normal sentence case instead of SHOUTING CAPITALS. Inputs are white, and the line-items table header is light like other CRM tables.
+- **Saved / completed quotation lists.** The rainbow of buttons (blue, purple, green, teal, red) is replaced by plain outlined buttons. **E-mail** is the one blue button, and Delete is shown in red text.
+- **Mail-approval strip.** When more than 3 mails are waiting, the strip starts folded ("Show ▾") so it doesn't push the form down the page.
+- **Phone.** The buttons fill the width in tidy rows, APJ's buttons show their names again, and nothing scrolls sideways.
+
+## What did NOT change
+- **The quotation document and the PDF are exactly the same.** A test compares every element of the quotation document with and without the new styles (96 elements for TMS, 94 for APJ), and they are identical.
+- Every button still does the same job.
+
+## Files
+- **New:** `crm/quote-theme.css` (all the new page styling)
+- **Changed:**
+  - `crm/quotations/index.html` (top bar and TMS header markup, links the new stylesheet)
+  - `crm/crm-global.js` (no second Back button; Report goes in the Quotations top bar)
+  - `crm/quote-mail.js` (a long approval list starts folded)
+- All pages are re-stamped `?v=20261231b`.
+
+## Deploy
+Upload the `crm` folder as usual. There are no database or API changes.
+
 # Update — 31 Dec: quotation mail — logo inside the mail, photos & files, quotation preview
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. A new table (`QuoteMailFile`) and one new column (`QuoteMail.extraFiles`) are added by themselves; added files are kept in `api/uploads/quote-mail/`.

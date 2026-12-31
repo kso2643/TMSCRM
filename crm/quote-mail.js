@@ -570,7 +570,8 @@
     bar.innerHTML = '';
     if (!todo.length) { bar.style.display = 'none'; return; }
     bar.style.display = '';
-    var open = bar._open !== false; // shown unless folded away (short list, each item needs action)
+    // v11.95: a short list (up to 3) is shown; a longer one starts folded so the form stays in view
+    var open = typeof bar._open === 'boolean' ? bar._open : todo.length <= 3;
     var list = el('div', { class: 'qm-list', style: open ? '' : 'display:none' });
     bar.appendChild(el('div', { class: 'qm-bar', 'data-qm-bar': '1', onclick: function () { bar._open = list.style.display === 'none'; list.style.display = bar._open ? '' : 'none'; } }, [
       (function () {

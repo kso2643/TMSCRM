@@ -1,0 +1,475 @@
+/* ══════════════════════════════════════════════════════════════════
+   Quotations page: CRM look (v11.95)
+   Restyles only the page itself (top bar, buttons, form cards, inputs, the
+   line-items editor) so it looks like the rest of the CRM: white cards,
+   slate text, CRM blue, Inter.
+   The quotation document (#quotation-output / .q-*) and the PDF are NOT
+   touched by anything in this file.
+   ══════════════════════════════════════════════════════════════════ */
+
+:root {
+  --qt-font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --qt-text: #0f172a;
+  --qt-sub: #475569;
+  --qt-muted: #64748b;
+  --qt-line: #e2e8f0;
+  --qt-soft: #f8fafc;
+  --qt-blue: #2563eb;
+  --qt-blue-d: #1d4ed8;
+  --qt-blue-l: #eff6ff;
+  --qt-teal: #0f766e;
+  --qt-teal-l: #f0fdfa;
+  --qt-orange: #f08a24;
+  --qt-card-sh: 0 1px 2px rgba(15, 23, 42, .05);
+}
+
+/* one light page background for both companies */
+body.theme-tms, body.theme-apj { background: #f8fafc !important; }
+
+/* ── top bar: same white bar as every other CRM page ───────────── */
+#company-switcher {
+  background: #fff;
+  border-bottom: 1px solid var(--qt-line);
+  font-family: var(--qt-font);
+  box-shadow: none;
+}
+#company-switcher .cs-inner {
+  max-width: none;
+  min-height: 64px;
+  padding: 10px 20px;
+  justify-content: flex-start;
+  gap: 10px;
+}
+#company-switcher .cs-back {
+  color: var(--qt-sub);
+  border: 1px solid var(--qt-line);
+  background: #fff;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: .85rem;
+  font-weight: 500;
+  margin-right: 2px;
+}
+#company-switcher .cs-back:hover { background: #f1f5f9; color: var(--qt-text); }
+#company-switcher .cs-label {
+  color: var(--qt-text);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#company-switcher .cs-dash {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--qt-sub);
+  background: #fff;
+  border: 1px solid var(--qt-line);
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-size: .8rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+#company-switcher .cs-dash:hover { background: #f1f5f9; color: var(--qt-text); }
+#company-switcher .bi-bar { margin: 0; flex-wrap: nowrap; }
+#company-switcher [data-page-report] { margin: 0 !important; }
+#company-switcher [data-page-report] > button {
+  border: 1px solid var(--qt-line); background: #fff; color: var(--qt-sub); border-radius: 8px;
+  padding: 5px 11px; font: 600 12.5px var(--qt-font); cursor: pointer; white-space: nowrap;
+}
+#company-switcher [data-page-report] > button:hover { background: #f1f5f9; }
+#company-switcher .bi-bar button { font-family: var(--qt-font); font-weight: 600; color: var(--qt-sub); border-color: var(--qt-line); }
+
+/* TMS / APJ: one segmented switch, pushed to the right */
+#company-switcher .cs-buttons {
+  margin-left: auto;
+  background: #f1f5f9;
+  border: 1px solid var(--qt-line);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+#company-switcher .cs-btn {
+  border: 0;
+  background: transparent;
+  color: var(--qt-muted);
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-size: .8rem;
+  font-weight: 600;
+}
+#company-switcher .cs-btn:hover { background: rgba(255, 255, 255, .7); color: var(--qt-text); }
+#company-switcher .cs-btn.cs-active-tms,
+#company-switcher .cs-btn.cs-active-apj {
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .12), 0 0 0 1px rgba(15, 23, 42, .04);
+}
+#company-switcher .cs-btn.cs-active-tms { color: var(--qt-blue-d); }
+#company-switcher .cs-short { display: none; }
+/* laptop widths: short names (APJ / TMS) so the bar stays on one line */
+@media (max-width: 1480px) {
+  #company-switcher .cs-full { display: none; }
+  #company-switcher .cs-short { display: inline; }
+  #company-switcher .cs-btn { min-width: 56px; }
+}
+#company-switcher .cs-btn.cs-active-apj { color: var(--qt-teal); }
+
+@media (max-width: 760px) {
+  #company-switcher .cs-inner { padding: 8px 12px; gap: 8px; min-height: 0; }
+  #company-switcher .cs-label { display: inline; font-size: .95rem; }
+  #company-switcher .bi-bar { order: 5; }
+  #company-switcher [data-page-report] { order: 5; }
+  #company-switcher .cs-buttons { order: 6; width: 100%; margin-left: 0; }
+  #company-switcher .cs-btn { padding: 7px 6px; font-size: .78rem; }
+  #company-switcher .cs-full { display: inline; }
+  #company-switcher .cs-short { display: none; }
+}
+
+/* ── "Our company — TMS or APJ" bar: a plain CRM card ─────────── */
+html body #qf-bar, html body.theme-apj #qf-bar {
+  width: calc(100% - 48px);
+  max-width: 1112px;
+  margin: 16px auto 0;
+  padding: 10px 16px;
+  border: 1px solid var(--qt-line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--qt-text);
+  box-shadow: var(--qt-card-sh);
+  font-family: var(--qt-font);
+  font-size: .9rem;
+}
+html body #qf-bar.need, html body.theme-apj #qf-bar.need { border-color: #fcd34d; background: #fffbeb; }
+html body #qf-bar .qf-btn, html body.theme-apj #qf-bar .qf-btn {
+  font-family: var(--qt-font);
+  font-size: .85rem;
+  font-weight: 600;
+  padding: 6px 16px;
+  border: 1px solid var(--qt-line);
+  background: #fff;
+  color: var(--qt-sub);
+  border-radius: 8px;
+}
+html body #qf-bar .qf-btn.on[data-qf=TMS] { background: var(--qt-blue); border-color: var(--qt-blue); color: #fff; }
+html body #qf-bar .qf-btn.on[data-qf=APJ] { background: var(--qt-teal); border-color: var(--qt-teal); color: #fff; }
+html body #qf-bar .qf-s, html body.theme-apj #qf-bar .qf-s { color: var(--qt-muted); font-size: .82rem; }
+html body.theme-apj #qf-bar.need .qf-s { color: #92400e; }
+
+/* ── mail approvals strip ─────────────────────────────────────── */
+#mail-approvals { width: calc(100% - 48px); max-width: 1112px; margin: 16px auto 0; padding: 0; }
+#mail-approvals .qm-bar { font-family: var(--qt-font); font-size: .88rem; border-radius: 12px; border-color: #fed7aa; }
+#mail-approvals .qm-list { max-height: 320px; overflow-y: auto; box-shadow: var(--qt-card-sh); }
+#mail-approvals .qm-item { font-family: var(--qt-font); }
+
+@media (max-width: 760px) {
+  html body #qf-bar, html body.theme-apj #qf-bar, #mail-approvals { width: calc(100% - 24px); margin: 12px auto 0; }
+}
+
+/* ══ TMS ═══════════════════════════════════════════════════════ */
+#app-tms { --font: var(--qt-font); padding: 20px 24px 80px; background: #f8fafc; }
+
+/* page header: logo + title on the left, actions on the right */
+#app-tms .editor, #app-tms #completed-section { max-width: 1112px !important; }
+#app-tms .qt-head {
+  max-width: 1112px;
+  margin: 4px auto 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#app-tms .qt-brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+#app-tms .qt-head .qt-brand img { width: auto; height: 44px; display: block; }
+#app-tms .qt-title h1 { font-size: 1.5rem; font-weight: 700; color: var(--qt-text); letter-spacing: -.01em; line-height: 1.2; }
+#app-tms .qt-title h1::after { content: ''; display: block; width: 38px; height: 3px; border-radius: 3px; background: var(--qt-orange); margin-top: 6px; }
+#app-tms .qt-title p { font-size: .82rem; color: var(--qt-muted); margin-top: 6px; }
+#app-tms .qt-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.qt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--qt-line);
+  background: #fff;
+  color: var(--qt-text);
+  font: 600 .86rem/1 var(--qt-font);
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--qt-card-sh);
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.qt-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+.qt-btn:focus-visible { outline: 2px solid var(--qt-blue); outline-offset: 2px; }
+.qt-btn.qt-pri { background: var(--qt-blue); border-color: var(--qt-blue); color: #fff; box-shadow: 0 1px 2px rgba(37, 99, 235, .3); }
+.qt-btn.qt-pri:hover { background: var(--qt-blue-d); border-color: var(--qt-blue-d); }
+.qt-btn.qt-ghost { box-shadow: none; color: var(--qt-sub); background: transparent; border-color: transparent; }
+.qt-btn.qt-ghost:hover { background: #f1f5f9; border-color: var(--qt-line); }
+.qt-sep { width: 1px; height: 24px; background: var(--qt-line); margin: 0 2px; }
+@media (max-width: 760px) {
+  #app-tms { padding: 14px 12px 80px; }
+  #app-tms .qt-head { gap: 12px; }
+  #app-tms .qt-head .qt-brand img { height: 36px; }
+  #app-tms .qt-title h1 { font-size: 1.25rem; }
+  #app-tms .qt-actions { width: 100%; justify-content: flex-start; }
+  #app-tms .qt-actions .qt-btn { flex: 1 1 calc(50% - 8px); justify-content: center; }
+  #app-tms .qt-actions .qt-btn.qt-pri { flex-basis: 100%; }
+  #app-tms .qt-sep { display: none; }
+}
+
+/* form cards */
+#app-tms .editor-section {
+  border: 1px solid var(--qt-line);
+  border-radius: 12px;
+  box-shadow: var(--qt-card-sh);
+}
+#app-tms .section-head { background: #fff; padding: 14px 20px; }
+#app-tms .section-icon {
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--qt-blue-l); color: var(--qt-blue);
+  border: 1px solid #dbeafe;
+}
+#app-tms .section-label {
+  font-size: .95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--qt-text);
+}
+#app-tms label.field {
+  font-size: .8rem;
+  font-weight: 500;
+  color: var(--qt-sub);
+  letter-spacing: 0;
+  text-transform: none;
+}
+#app-tms label.field input,
+#app-tms label.field select,
+#app-tms label.field textarea {
+  font-family: var(--qt-font);
+  border: 1px solid var(--qt-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--qt-text);
+}
+#app-tms label.field input:focus,
+#app-tms label.field select:focus,
+#app-tms label.field textarea:focus {
+  border-color: var(--qt-blue);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+}
+
+/* line-items editor: CRM table header (light, small caps) */
+#app-tms .items-header {
+  background: var(--qt-soft);
+  color: var(--qt-muted);
+  border: 1px solid var(--qt-line);
+  font-size: .68rem;
+  font-weight: 600;
+  letter-spacing: .05em;
+  border-radius: 10px 10px 0 0;
+}
+#app-tms .items-header span { border-right-color: var(--qt-line); }
+#app-tms .item-row:last-child { border-radius: 0 0 10px 10px; }
+#app-tms .sno-badge { background: var(--qt-soft); color: var(--qt-muted); }
+#app-tms .btn-add { border-radius: 10px; font-family: var(--qt-font); }
+
+/* buttons inside the page */
+#app-tms .btn { font-family: var(--qt-font); border-radius: 10px; font-size: .86rem; }
+#app-tms .btn-primary { background: var(--qt-blue); box-shadow: 0 1px 2px rgba(37, 99, 235, .3); padding: 10px 20px; }
+#app-tms .btn-primary:hover { background: var(--qt-blue-d); transform: none; }
+#app-tms .btn-pdf { background: #fff; color: var(--qt-text); border: 1px solid var(--qt-line); box-shadow: var(--qt-card-sh); padding: 10px 20px; }
+#app-tms .btn-pdf:hover { background: #f8fafc; border-color: #cbd5e1; transform: none; }
+#app-tms .btn-pdf:disabled { background: #f8fafc; color: #94a3b8; border-color: var(--qt-line); box-shadow: none; }
+/* bottom bar: Generate preview (secondary) · Download PDF · Save quotation (primary) */
+#app-tms .actions { background: #fff; padding: 14px 20px; }
+#app-tms .actions > .btn-primary:first-child { background: #fff; color: var(--qt-text); border: 1px solid var(--qt-line); box-shadow: var(--qt-card-sh); }
+#app-tms .actions > .btn-primary:first-child:hover { background: #f8fafc; border-color: #cbd5e1; }
+
+/* ══ APJ: same light CRM look, teal stays as APJ's accent ═════════ */
+#app-apj {
+  --white: #0f172a;           /* "white" text in the old dark theme → slate text */
+  --off-white: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --card-bg: #fff;
+  --card-hover: #f8fafc;
+  --teal: #0f766e;
+  --teal-dim: #115e59;
+  --teal-glow: rgba(15, 118, 110, .12);
+  --navy: #f8fafc;
+  --navy-mid: #f8fafc;
+  --navy-light: #f1f5f9;
+  --font: var(--qt-font);
+  --radius: 12px;
+  --shadow: var(--qt-card-sh);
+  --shadow-teal: none;
+  background: #f8fafc;
+  color: #0f172a;
+}
+#app-apj::before, #app-apj::after { display: none; }
+
+/* APJ's own header row becomes a page header (not a second sticky bar) */
+#app-apj .topbar {
+  position: static;
+  background: transparent;
+  border-bottom: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 20px 24px 0;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#app-apj .brand-logo { box-shadow: none; background: #fff; border: 1px solid var(--qt-line); }
+#app-apj .brand-name { color: var(--qt-text); font-size: 1.05rem; }
+#app-apj .brand-sub { color: var(--qt-muted); }
+#app-apj .topbar-nav { flex-wrap: wrap; align-items: center; }
+#app-apj .main { padding-top: 20px; }
+
+#app-apj .btn { font-family: var(--qt-font); border-radius: 10px; font-size: .86rem; padding: 9px 16px; }
+#app-apj .btn-ghost { background: #fff; color: var(--qt-sub); border: 1px solid var(--qt-line); box-shadow: var(--qt-card-sh); }
+#app-apj .btn-ghost:hover { background: #f8fafc; color: var(--qt-text); border-color: #cbd5e1; }
+#app-apj .btn-ghost.active { background: var(--qt-teal); color: #fff; border-color: var(--qt-teal); box-shadow: 0 1px 2px rgba(15, 118, 110, .3); }
+#app-apj .btn-teal { background: var(--qt-teal); color: #fff; box-shadow: 0 1px 2px rgba(15, 118, 110, .3); }
+#app-apj .btn-teal:hover { background: #115e59; transform: none; box-shadow: 0 1px 2px rgba(15, 118, 110, .3); }
+#app-apj .btn-teal:disabled { background: #f1f5f9; color: #94a3b8; }
+#app-apj .btn-outline-teal { background: #fff; color: var(--qt-teal); border: 1px solid #99f6e4; }
+#app-apj .btn-outline-teal:hover { background: var(--qt-teal-l); border-color: var(--qt-teal); box-shadow: none; }
+#app-apj .btn-amber { background: #fff; color: #b45309; border: 1px solid #fde68a; box-shadow: var(--qt-card-sh); }
+#app-apj .btn-amber:hover { background: #fffbeb; }
+#app-apj .btn-red { background: #fff; color: #b91c1c; border: 1px solid #fecaca; }
+#app-apj .btn-red:hover { background: #fef2f2; color: #991b1b; }
+#app-apj .btn-add-row { color: var(--qt-teal); border-color: #99f6e4; background: #fff; }
+#app-apj .btn-add-row:hover { background: var(--qt-teal-l); }
+
+/* heading */
+#app-apj .page-hero { margin-bottom: 20px; }
+#app-apj .page-hero-left h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.01em; color: var(--qt-text); }
+#app-apj .page-hero-left h1 span { background: none; -webkit-text-fill-color: currentColor; color: var(--qt-text); }
+#app-apj .page-hero-left h1::after { content: ''; display: block; width: 38px; height: 3px; border-radius: 3px; background: var(--qt-orange); margin-top: 6px; }
+#app-apj .page-hero-left p { color: var(--qt-muted); font-size: .82rem; }
+#app-apj .badge { background: var(--qt-teal-l); color: var(--qt-teal); border-color: #99f6e4; }
+
+/* cards */
+#app-apj .card {
+  background: #fff;
+  border: 1px solid var(--qt-line);
+  border-radius: 12px;
+  box-shadow: var(--qt-card-sh);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#app-apj .card:hover { border-color: var(--qt-line); }
+#app-apj .card-head { background: #fff; border-bottom: 1px solid var(--qt-line); padding: 14px 20px; }
+#app-apj .card-icon { background: var(--qt-teal-l); border: 1px solid #ccfbf1; }
+#app-apj .card-title { font-size: .95rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--qt-text); }
+#app-apj .card-body { padding: 20px; }
+
+/* fields */
+#app-apj .field-label { font-size: .8rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--qt-sub); }
+#app-apj .field input,
+#app-apj .field select,
+#app-apj .field textarea,
+#app-apj .search-wrap input {
+  background: #fff;
+  color: var(--qt-text);
+  border: 1px solid var(--qt-line);
+  border-radius: 8px;
+  font-family: var(--qt-font);
+}
+#app-apj .field input::placeholder, #app-apj .search-wrap input::placeholder, #app-apj .item-row input::placeholder,
+#app-apj .item-note-wrap textarea::placeholder { color: #94a3b8; }
+#app-apj .field input:focus, #app-apj .field select:focus, #app-apj .field textarea:focus, #app-apj .search-wrap input:focus {
+  border-color: var(--qt-teal);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, .12);
+}
+#app-apj .field input[type="date"]::-webkit-calendar-picker-indicator { filter: none; opacity: .6; }
+#app-apj select, #app-apj textarea { color: var(--qt-text); }
+#app-apj .field select, #app-apj select.qu-unit { background: #fff; color: var(--qt-text); }
+
+/* line-items editor */
+#app-apj .items-header { background: var(--qt-soft); border: 1px solid var(--qt-line); border-radius: 10px 10px 0 0; }
+#app-apj .items-header span { color: var(--qt-muted); font-weight: 600; border-right-color: var(--qt-line); }
+#app-apj .item-row { background: #fff; border-color: var(--qt-line); }
+#app-apj .item-row:hover { background: #fafafa; }
+#app-apj .item-row:last-child { border-radius: 0 0 10px 10px; }
+#app-apj .item-row input { color: var(--qt-text); border-right-color: var(--qt-line); }
+#app-apj .item-row input:focus { background: var(--qt-teal-l); border-right-color: var(--qt-line); }
+#app-apj .item-row input.calc { background: var(--qt-teal-l); color: var(--qt-teal); }
+#app-apj .sno-cell { background: var(--qt-soft); color: var(--qt-muted); border-right-color: var(--qt-line); }
+#app-apj .item-note-wrap { background: #fafafa; border-top-color: var(--qt-line); }
+#app-apj .item-note-wrap textarea { background: #fff; color: var(--qt-text); border-color: var(--qt-line); }
+#app-apj .btn-del-row { color: #ef4444; }
+#app-apj .btn-del-row:hover { background: #fef2f2; color: #b91c1c; }
+
+#app-apj .bottom-bar { background: #fff; border-top-color: var(--qt-line); }
+#app-apj .total-value { background: var(--qt-teal-l); border-color: #99f6e4; color: var(--qt-teal); }
+#app-apj .action-bar { background: #fff; border-top-color: var(--qt-line); }
+#app-apj .divider { background: var(--qt-line); }
+
+/* saved list */
+#app-apj .quot-card { background: #fff; border-color: var(--qt-line); box-shadow: var(--qt-card-sh); }
+#app-apj .quot-card:hover { border-color: #99f6e4; background: #fff; }
+#app-apj .quot-info h3 { color: var(--qt-text); }
+#app-apj .quot-meta span b { color: var(--qt-text); }
+
+/* the frame around the quotation preview (the quotation itself is unchanged) */
+#app-apj .preview-outer { background: #fff; border-color: var(--qt-line); box-shadow: var(--qt-card-sh); }
+#app-apj .preview-label::after { background: var(--qt-line); }
+
+/* loading / toast */
+#app-apj #loading-overlay { background: rgba(248, 250, 252, .88); }
+#app-apj .toast { background: #fff; color: var(--qt-text); border-color: var(--qt-line); box-shadow: 0 10px 30px rgba(15, 23, 42, .15); }
+
+/* helper add-ons that had dark-theme colours */
+#app-apj .customer-suggest { background: #fff; border-color: var(--qt-line); box-shadow: 0 10px 30px rgba(15, 23, 42, .12); }
+#app-apj .customer-suggest-item { border-bottom-color: #f1f5f9; }
+#app-apj .customer-suggest-item:hover, #app-apj .customer-suggest-item.active { background: #f8fafc; }
+#app-apj .customer-suggest-name { color: var(--qt-text); }
+#app-apj .customer-suggest-addr, #app-apj .customer-suggest-empty { color: var(--qt-muted); }
+body #app-apj .qh-line { color: var(--qt-muted); }
+body #app-apj .qh-line b { color: var(--qt-text); }
+body #app-apj .qh-sel { background: #fff; color: var(--qt-text); border-color: var(--qt-line); }
+body #app-apj .qx-by { color: var(--qt-muted); }
+#app-apj .moq-unit select.qu-unit { border-color: var(--qt-line); }
+
+@media (max-width: 760px) {
+  #app-apj .topbar { padding: 14px 12px 0; }
+  #app-apj .topbar-nav { width: 100%; }
+  #app-apj .topbar-nav .btn { flex: 1 1 auto; justify-content: center; padding: 9px 10px; }
+  #app-apj .topbar-nav .btn .btn-label { display: inline; }
+  #app-apj .main { padding: 16px 12px 60px; }
+}
+
+/* ── saved / completed quotation cards: calm CRM buttons instead of a rainbow ── */
+#app-tms #completed-list .btn, #app-apj #completed-list .btn, #app-apj .quot-actions .btn {
+  background: #fff !important;
+  color: var(--qt-text) !important;
+  border: 1px solid var(--qt-line) !important;
+  box-shadow: var(--qt-card-sh) !important;
+  border-radius: 8px !important;
+  padding: 7px 12px !important;
+  font: 600 .82rem/1.1 var(--qt-font) !important;
+  transform: none !important;
+}
+#app-tms #completed-list .btn:hover, #app-apj #completed-list .btn:hover, #app-apj .quot-actions .btn:hover { background: #f8fafc !important; border-color: #cbd5e1 !important; }
+#app-tms #completed-list .btn[data-qm-mail], #app-apj #completed-list .btn[data-qm-mail], #app-apj .quot-actions .btn[data-qm-mail] {
+  background: var(--qt-blue) !important; border-color: var(--qt-blue) !important; color: #fff !important;
+}
+#app-tms #completed-list .btn[data-qm-mail]:hover, #app-apj .quot-actions .btn[data-qm-mail]:hover { background: var(--qt-blue-d) !important; }
+#app-tms #completed-list .btn[onclick*="deleteQuotation"], #app-apj .quot-actions .btn[onclick*="deleteQuotation"], #app-apj .quot-actions .btn-red { color: #b91c1c !important; border-color: #fecaca !important; }
+#app-tms #completed-list .btn:disabled, #app-apj .quot-actions .btn:disabled { color: #94a3b8 !important; background: #f8fafc !important; box-shadow: none !important; }
+#app-tms #completed-list > div {
+  border: 1px solid var(--qt-line) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--qt-card-sh) !important;
+  background: #fff !important;
+}
