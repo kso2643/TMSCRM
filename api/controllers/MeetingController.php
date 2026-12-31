@@ -103,6 +103,23 @@ class MeetingController
         sendSuccess(['visitRadiusKm' => (float) $km], 'A visit can now be logged within ' . (float) $km . ' km of the customer');
     }
 
+    /** Each word (up to 10) must be found in one of the meeting's texts; "quoted words" stay together. */
+    public static function searchWhere(string $q): array
+    {
+        preg_match_all('/"([^"]+)"|(\S+)/u', mb_substr($q, 0, 200), $m, PREG_SET_ORDER);
+        $words = [];
+        foreach ($m as $x) { $w = trim($x[1] !== '' ? $x[1] : ($x[2] ?? '')); if ($w !== '' && !in_array(mb_strtolower($w), $words, true)) $words[] = mb_strtolower($w); }
+        $words = array_slice($words, 0, 10);
+        if (!$words) return ['', []];
+        $hay = "LOWER(CONCAT_WS(' ', c.companyName, c.contactPerson, c.contactNumber, c.email, c.location, c.address, c.industryType,"
+             . " m.notes, m.summary, m.actionItems, m.customerRequirements, m.competitorInfo, m.opportunities, m.trialFeedback,"
+             . " m.meetingType, REPLACE(m.status,'_',' '), m.jointOthers, m.trialStatus, m.quotationStatus,"
+             . " (SELECT su.name FROM `User` su WHERE su.id=m.userId), (SELECT sa.name FROM `User` sa WHERE sa.id=m.assignedToId)))";
+        $parts = []; $params = [];
+        foreach ($words as $w) { $parts[] = "$hay LIKE ?"; $params[] = '%' . addcslashes($w, '%_\\') . '%'; }
+        return ['(' . implode(' AND ', $parts) . ')', $params];
+    }
+
     // GET /api/meetings
     public function index(): void
     {
@@ -123,10 +140,12 @@ class MeetingController
             $where[] = 'm.nextFollowUp < ?';    $params[] = now_sql();
             $where[] = "m.status NOT IN ('CLOSED','LOST')";
         }
-        if (qp('search')) {
-            $where[] = '(c.companyName LIKE ? OR c.contactPerson LIKE ?)';
-            $needle = '%' . qp('search') . '%';
-            $params[] = $needle; $params[] = $needle;
+        if (trim((string) qp('search')) !== '') {
+            // v11.97: search by ALL the words — every word typed must appear somewhere in the meeting:
+            // customer, contact, phone, e-mail, place, the notes / summary / actions / requirements /
+            // competitors / opportunities / trial feedback, type, status, engineer or the person following up.
+            [$sw, $sp] = self::searchWhere((string) qp('search'));
+            if ($sw !== '') { $where[] = $sw; array_push($params, ...$sp); }
         }
         if (qp('dateFrom')) { $where[] = 'm.meetingDate >= ?'; $params[] = qp('dateFrom') . ' 00:00:00'; }
         if (qp('dateTo'))   { $where[] = 'm.meetingDate <= ?'; $params[] = qp('dateTo') . ' 23:59:59'; }

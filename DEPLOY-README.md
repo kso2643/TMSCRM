@@ -1,3 +1,28 @@
+# Update 20261231d — Meetings & follow-ups: search by all the words
+
+## What changed (plain English)
+- **Before:** the search box on **Meetings & follow-ups** only looked at the customer name and contact person, and only for the exact text typed.
+- **Now:** type any words in any order. A meeting is shown only when **every word** is found somewhere in it. The search looks in:
+  - **Customer details:** customer name, contact person, phone, e-mail, place / address, industry
+  - **What was written:** notes, summary, action items, customer requirements, competitor info, opportunities, trial feedback
+  - **The meeting itself:** type and status (e.g. "follow up pending")
+  - **People:** the engineer who logged it and the person it is assigned to
+- **Examples:**
+  - `taegutec sandvik coimbatore` finds the Coimbatore meeting where Taegutec and Sandvik were discussed.
+  - `priya taegutec` finds Priya's meetings that mention Taegutec.
+- Capitals and word order don't matter.
+- Put words in quotes to find them together: `"end mill"`.
+- It works on both the **All Meetings** and **Follow-ups** tabs, together with the other filters.
+- The search box is wider and its hint says what you can search.
+
+## Files
+- `api/controllers/MeetingController.php`: new `searchWhere()`; the `/api/meetings` search uses it
+- `crm/meetings/index.html`: search hint and width
+- All pages are re-stamped `?v=20261231d`.
+
+## Deploy
+Upload the `api` and `crm` folders. There are no database changes.
+
 # Update 20261231c — company logo under "Thanks & Regards" in Gmail
 
 ## What was wrong
