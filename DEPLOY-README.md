@@ -1,3 +1,23 @@
+# Update — 31 Dec: quotation mail — logo inside the mail, photos & files, quotation preview
+
+**Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. A new table (`QuoteMailFile`) and one new column (`QuoteMail.extraFiles`) are added by themselves; added files are kept in `api/uploads/quote-mail/`.
+
+## 1. TMS / APJ logo in the mail the customer receives
+- **Why it was missing:** Gmail / Outlook in the browser cannot take a picture from a link, so the logo only came in if it was pasted. The copied logo was also a *web link*, which Outlook blocks until the customer clicks "show pictures".
+- **Now:**
+  - **Open in Gmail / Outlook.com / Microsoft 365 Outlook:** the mail text *with the logo* is copied first and the new mail opens with an **empty message box**. A note says *"click in the empty message box and press Ctrl+V"*. The text and the logo are pasted in.
+  - The logo picture is copied **inside the mail** (not as a link), so the customer sees it straight away.
+  - If the browser does not allow copying, the plain text is filled in as before.
+- **📧 Open in Outlook (laptop app)** is unchanged and already carries the logo (and all attachments) with no paste needed. On an Outlook computer it is the easiest way.
+
+## 2. Photos & files in the mail
+- Under **Attachments** there is a new **📷 Add photos / files** button. You can also **paste a screenshot** (Ctrl+V) or **drag files** onto it.
+- Allowed: photos (JPG, PNG, WebP, GIF, HEIC), PDF, Word, Excel, CSV, PowerPoint, text, ZIP and drawings (DWG, DXF, STEP, IGES). Up to 10 MB each, 20 MB for the whole mail. Each file shows a thumbnail and can be removed (✕).
+- They go to the approver with the mail. After approval they are in the attachment list (download each one), in **Open in Outlook (laptop app)**, and in the phone app's mail.
+
+## 3. Quotation preview in the mail window
+- The mail window (new mail and the approved "send" step) shows **👁 Quotation preview**: the pages of the quotation PDF that goes with the mail, right there. **⛶ Full screen** opens it large.
+
 # Update — 29 Dec (8): "My attendance" shows your own attendance (admins too)
 
 **Upload:** `api/` and `crm/`, then press **Ctrl+Shift+R** once. No database changes.

@@ -41,6 +41,105 @@
     clearTimeout(t._t); t._t = setTimeout(function () { t.style.opacity = '0'; }, 4500);
   }
   function dt(s) { if (!s) return ''; var d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? s : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  /* v11.95: the company logo as a data: picture — pasted into Gmail / Outlook web it travels INSIDE the mail
+     (a picture from a web link is blocked by Outlook until the customer clicks "show pictures") */
+  var logoData = {};
+  function preloadLogo(co) {
+    co = String(co || 'TMS').toLowerCase();
+    if (logoData[co] !== undefined) return Promise.resolve(logoData[co]);
+    logoData[co] = null;
+    return fetch('/brand/' + co + '-logo.png').then(function (r) { if (!r.ok) throw 0; return r.blob(); })
+      .then(function (b) { return new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { logoData[co] = String(fr.result); res(logoData[co]); }; fr.onerror = function () { res(null); }; fr.readAsDataURL(b); }); })
+      .catch(function () { return null; });
+  }
+  /* v11.95: the quotation PDF drawn inside the mail window (PDF.js from /vendor/pdfjs) */
+  var pdfLibP = null;
+  function pdfLib() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (pdfLibP) return pdfLibP;
+    pdfLibP = new Promise(function (res, rej) {
+      var sc = document.createElement('script'); sc.src = '/vendor/pdfjs/pdf.min.js';
+      sc.onload = function () { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js'; } catch (e) {} res(window.pdfjsLib); };
+      sc.onerror = function () { pdfLibP = null; rej(new Error('Could not load the PDF viewer')); };
+      document.head.appendChild(sc);
+    });
+    return pdfLibP;
+  }
+  function quotePreview(qid, qno) {
+    var url = API + '/api/quotations/' + encodeURIComponent(qid) + '/pdf?inline=1';
+    var pages = el('div', { class: 'qm-pv-pages', id: 'qm-preview-pages' }, [el('div', { class: 'qm-pv-msg', text: 'Loading the quotation…' })]);
+    var full = el('button', { type: 'button', class: 'qm-btn', 'data-qm-preview-full': '1', text: '⛶ Full screen', onclick: function () {
+      if (window.PdfView) window.PdfView.show(url, { title: 'Quotation ' + (qno || ''), fileName: String(qno || 'quotation').replace(/\//g, '-') + '.pdf' });
+    } });
+    var box = el('details', { class: 'qm-pv', id: 'qm-preview', open: true }, [
+      el('summary', {}, [el('b', { text: '👁 Quotation preview' }), el('span', { class: 'sub', style: 'margin:0 0 0 8px', text: 'the PDF that goes with this mail' })]),
+      el('div', { style: 'display:flex;justify-content:flex-end;margin:4px 0' }, [window.PdfView ? full : null]), pages]);
+    fetch(url, { headers: { Authorization: 'Bearer ' + token() } })
+      .then(function (r) { if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.message || 'Could not make the quotation PDF'); }); return r.arrayBuffer(); })
+      .then(function (buf) { return pdfLib().then(function (lib) { return lib.getDocument({ data: buf }).promise; }); })
+      .then(function (doc) {
+        pages.innerHTML = '';
+        var w = Math.max(280, Math.min(pages.clientWidth || 640, 900));
+        var chain = Promise.resolve();
+        for (var i = 1; i <= Math.min(doc.numPages, 6); i++) (function (n) {
+          chain = chain.then(function () { return doc.getPage(n).then(function (pg) {
+            var v1 = pg.getViewport({ scale: 1 }), sc = w / v1.width, v = pg.getViewport({ scale: sc * (window.devicePixelRatio || 1) });
+            var c = document.createElement('canvas'); c.width = v.width; c.height = v.height; c.style.width = '100%'; c.setAttribute('data-qm-preview-page', String(n));
+            pages.appendChild(c);
+            return pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
+          }); });
+        })(i);
+        return chain.then(function () { if (doc.numPages > 6) pages.appendChild(el('div', { class: 'qm-pv-msg', text: '… ' + (doc.numPages - 6) + ' more page(s) — press Full screen' })); });
+      })
+      .catch(function (e) { pages.innerHTML = ''; pages.appendChild(el('div', { class: 'qm-pv-msg', style: 'color:#b91c1c', text: e.message })); });
+    return box;
+  }
+  /* v11.95: photos / files added to the mail — button, paste (screenshot) or drag & drop */
+  function extraFilesBox(qid, state, locked) {
+    var wrap = el('div', { class: 'qm-extra', id: 'qm-extra' });
+    var list = el('div', { class: 'qm-extra-list', id: 'qm-extra-list' });
+    var input = el('input', { type: 'file', multiple: true, id: 'qm-extra-file', 'data-no-paste': '1', accept: 'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.txt,.zip,.dwg,.dxf,.step,.stp,.igs,.iges', style: 'display:none' });
+    function thumb(f) {
+      var box = el('div', { class: 'qm-x-thumb' }, [el('span', { text: /\.pdf$/i.test(f.fileName) ? '📄' : /\.(xlsx?|csv)$/i.test(f.fileName) ? '📊' : /\.(docx?|txt)$/i.test(f.fileName) ? '📝' : '📎' })]);
+      if (/^image\//.test(f.mime || '') || /\.(jpe?g|png|webp|gif)$/i.test(f.fileName)) {
+        if (f._local) { box.innerHTML = ''; box.appendChild(el('img', { src: f._local, alt: '' })); }
+        else fetch(API + '/api/quote-mail/upload/' + encodeURIComponent(f.id), { headers: { Authorization: 'Bearer ' + token() } }).then(function (r) { return r.ok ? r.blob() : null; })
+          .then(function (b) { if (b) { f._local = URL.createObjectURL(b); box.innerHTML = ''; box.appendChild(el('img', { src: f._local, alt: '' })); } }).catch(function () {});
+      }
+      return box;
+    }
+    function draw() {
+      list.innerHTML = '';
+      state.extra.forEach(function (f, i) {
+        list.appendChild(el('div', { class: 'qm-x', 'data-qm-extra': f.id }, [thumb(f), el('div', { class: 'qm-x-n' }, [el('b', { text: f.fileName }), el('small', { text: kb(f.size || 0) })]),
+          locked ? null : el('button', { type: 'button', class: 'qm-x-del', title: 'Remove', 'data-qm-extra-del': f.id, text: '✕', onclick: function () { state.extra.splice(i, 1); draw(); } })]));
+      });
+      if (!state.extra.length) list.appendChild(el('div', { class: 'sub', style: 'margin:2px 0', text: locked ? 'No photos / files added.' : 'Add photos, drawings or other files — or paste a screenshot (Ctrl+V) or drop files here.' }));
+    }
+    function upload(files) {
+      files = Array.prototype.slice.call(files || []).filter(Boolean);
+      if (!files.length) return;
+      var fd = new FormData(); fd.append('quotationId', qid);
+      files.forEach(function (f, i) { var name = f.name && f.name !== 'image.png' ? f.name : 'photo-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + (i ? '-' + i : '') + '.' + ((f.type || 'image/png').split('/')[1] || 'png'); fd.append('files[]', f, name); });
+      var busy = el('div', { class: 'sub', text: 'Uploading ' + files.length + ' file(s)…' }); list.appendChild(busy);
+      fetch(API + '/api/quote-mail/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + token() }, body: fd })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok || j.success === false) throw new Error(j.message || 'Upload failed'); return j; }); })
+        .then(function (j) { (j.data.files || []).forEach(function (f, k) { var src = files[k]; if (src && /^image\//.test(src.type)) f._local = URL.createObjectURL(src); state.extra.push(f); }); draw(); toast(j.message); })
+        .catch(function (e) { busy.remove(); toast(e.message, true); });
+    }
+    input.addEventListener('change', function () { upload(input.files); input.value = ''; });
+    if (!locked) {
+      wrap.addEventListener('dragover', function (e) { e.preventDefault(); wrap.classList.add('drop'); });
+      wrap.addEventListener('dragleave', function () { wrap.classList.remove('drop'); });
+      wrap.addEventListener('drop', function (e) { e.preventDefault(); wrap.classList.remove('drop'); upload(e.dataTransfer && e.dataTransfer.files); });
+    }
+    wrap.appendChild(el('div', { style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 4px' }, [
+      el('span', { style: 'font-size:12.5px;color:#64748b', text: 'Photos & files (optional):' }),
+      locked ? null : el('button', { type: 'button', class: 'qm-btn', 'data-qm-extra-add': '1', text: '📷 Add photos / files', onclick: function () { input.click(); } }), input]));
+    wrap.appendChild(list); draw();
+    wrap.__upload = upload;
+    return wrap;
+  }
   function kb(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
   var ST = { PENDING: ['Waiting for approval', '#b45309', '#fef3c7'], REJECTED: ['Sent back', '#b91c1c', '#fee2e2'], APPROVED: ['Approved — open in mail app', '#1d4ed8', '#dbeafe'], SENT: ['E-mailed', '#047857', '#d1fae5'], FAILED: ['Not sent — error', '#b91c1c', '#fee2e2'] };
   function badge(s) { var x = ST[s] || [s, '#475569', '#e2e8f0']; return el('span', { class: 'qm-badge', 'data-qm-status': s, style: 'color:' + x[1] + ';background:' + x[2], text: x[0] }); }
@@ -70,6 +169,14 @@
       '.qm-btn{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:8px 14px;font:600 13.5px system-ui;cursor:pointer}',
       '.qm-btn.pri{background:#1e3a5f;border-color:#1e3a5f;color:#fff}.qm-btn.ok{background:#047857;border-color:#047857;color:#fff}.qm-btn.no{color:#b91c1c;border-color:#fca5a5}',
       '.qm-btn:disabled{opacity:.55;cursor:wait}',
+      '.qm-pv{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin:8px 0}.qm-pv summary{cursor:pointer;font-size:13px}',
+      '.qm-pv-pages{max-height:420px;overflow:auto;background:#e2e8f0;border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:8px}.qm-pv-pages canvas{background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15)}.qm-pv-msg{font-size:13px;color:#475569;padding:10px;text-align:center}',
+      '.qm-extra{border-top:1px dashed #e2e8f0;margin-top:8px;padding-top:2px;border-radius:8px}.qm-extra.drop{outline:2px dashed #1e3a5f;background:#eff6ff}',
+      '.qm-extra-list{display:flex;flex-wrap:wrap;gap:8px}.qm-x{display:flex;align-items:center;gap:8px;border:1px solid #e2e8f0;border-radius:8px;padding:5px 8px;max-width:100%;min-width:0;background:#fff}.dark .qm-x{background:#0f172a;border-color:#334155}',
+      '.qm-x-thumb{width:44px;height:44px;border-radius:6px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none;font-size:20px}.qm-x-thumb img{width:100%;height:100%;object-fit:cover}',
+      '.qm-x-n{min-width:0}.qm-x-n b{display:block;font-size:12.5px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qm-x-n small{color:#64748b;font-size:11.5px}',
+      '.qm-x-del{border:0;background:none;color:#b91c1c;font-size:15px;cursor:pointer;padding:2px 4px}',
+      '.qm-paste-tip{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483646;background:#1e3a5f;color:#fff;border-radius:12px;padding:12px 16px;max-width:min(560px,92vw);font:14px/1.45 system-ui;box-shadow:0 12px 30px rgba(0,0,0,.35)}.qm-paste-tip b{color:#fde68a}.qm-paste-tip button{margin-top:8px;border:0;border-radius:8px;padding:6px 12px;font:600 13px system-ui;cursor:pointer}',
       '.qm-badge{display:inline-block;border-radius:999px;padding:1px 8px;font:600 11.5px system-ui;margin-left:6px;vertical-align:middle}',
       '.qm-note{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}',
       '.qm-hist{margin-top:12px;border-top:1px solid #e2e8f0;padding-top:8px;font-size:12.5px;color:#475569}.qm-hist div{padding:2px 0}',
@@ -91,7 +198,7 @@
     document.body.appendChild(modal);
     dlg.appendChild(el('div', { text: 'Loading…' }));
     var M = opt.mail || null, kind = M ? M.kind : 'QUOTATION', qid = M ? M.quotationId : opt.quotationId;
-    var state = { cats: [], selected: {}, canApprove: APPROVER, info: null, driver: '' };
+    var state = { cats: [], selected: {}, canApprove: APPROVER, info: null, driver: '', extra: M && M.extraFiles ? M.extraFiles.slice() : [] };
     if (M) (M.catalogueIds || []).forEach(function (id) { state.selected[id] = 1; });
     function load(k) {
       return api('GET', '/quote-mail/draft?quotationId=' + encodeURIComponent(qid) + '&kind=' + k).then(function (j) {
@@ -108,6 +215,7 @@
       var Q = state.info || {};
       dlg.appendChild(el('h3', { text: '✉ E-mail ' + (Q.quotationNumber || M && M.quotationNumber || '') }));
       dlg.appendChild(el('div', { class: 'sub', text: (Q.customer || (M && M.customer) || '') + ' · ' + (Q.company || (M && M.company) || '') + (M ? ' · by ' + (M.requestedBy || '') : '') }));
+      dlg.appendChild(quotePreview(qid, Q.quotationNumber || (M && M.quotationNumber)));
       if (M && M.status === 'REJECTED' && M.reviewNote) dlg.appendChild(el('div', { class: 'qm-note', 'data-qm-reject-note': '1', text: '✖ Sent back by ' + (M.reviewedBy || 'the approver') + ': ' + M.reviewNote + ' — correct it and send again.' }));
       if (M && M.status === 'FAILED' && M.sendError) dlg.appendChild(el('div', { class: 'qm-note', style: 'background:#fee2e2;color:#991b1b', text: '⚠ Could not be sent: ' + M.sendError }));
       if (!M) {
@@ -209,6 +317,15 @@
       srch.oninput = cats; cats();
       att.appendChild(el('div', { style: 'font-size:12.5px;color:#64748b;margin-top:6px', text: 'Catalogues (optional):' }));
       att.appendChild(srch); att.appendChild(box);
+      var xb = extraFilesBox(qid, state, false);
+      att.appendChild(xb);
+      // a screenshot pasted anywhere in the mail window (not into the text) is added as a photo
+      dlg.addEventListener('paste', function (e) {
+        var items = (e.clipboardData && e.clipboardData.files) || [];
+        if (!items.length) return;
+        if (e.target === F.body || e.target.tagName === 'INPUT') { if (!Array.prototype.some.call(items, function (f) { return /^image\//.test(f.type); })) return; }
+        e.preventDefault(); e.stopPropagation(); xb.__upload(items);   // handled here — the page-wide screenshot paste must not add it again
+      });
       dlg.appendChild(att);
       dlg.appendChild(el('div', { class: 'sub', style: 'margin:10px 0 0', text: state.canApprove
         ? 'You can approve: then it opens in Gmail / Outlook with everything filled in — you press Send there.'
@@ -236,7 +353,8 @@
       }).catch(function () {});
     }
     function payload() {
-      return { quotationId: qid, kind: kind, to: F.to.value, cc: F.cc.value, subject: F.subject.value, body: F.body.value, attachPdf: F.pdf.checked, catalogueIds: Object.keys(state.selected) };
+      return { quotationId: qid, kind: kind, to: F.to.value, cc: F.cc.value, subject: F.subject.value, body: F.body.value, attachPdf: F.pdf.checked, catalogueIds: Object.keys(state.selected),
+               extraFileIds: state.extra.map(function (f) { return f.id; }) };
     }
     function submit(btn, how) {
       var p = payload();
@@ -280,6 +398,8 @@
     dlg.innerHTML = '';
     dlg.appendChild(el('h3', { text: '✉ ' + M.kindLabel + ' — ' + M.quotationNumber }));
     dlg.appendChild(el('div', { class: 'sub', text: (M.customer || '') + ' · approved by ' + (M.reviewedBy || '—') + (M.status === 'SENT' ? ' · e-mailed ' + dt(M.sentAt) : '') }));
+    dlg.appendChild(quotePreview(M.quotationId, M.quotationNumber));
+    preloadLogo(M.company);
     var info = el('div', { class: 'qm-att', id: 'qm-send-panel' }, [el('div', { text: 'Loading…' })]);
     dlg.appendChild(info);
     var btns = el('div', { class: 'qm-btns' });
@@ -320,9 +440,15 @@
       } else {
         var dl = function () { c.files.reduce(function (p, f, n) { return p.then(function () { return downloadFile(M, n, f.name); }); }, Promise.resolve()).catch(function (x) { toast(x.message, true); }); };
         // v11.86: web mail cannot take a picture from a link — the text WITH the logo is copied first: paste it in (Ctrl+A, Ctrl+V)
-        var go = function (url) { return function () {
-          copyWithLogo(c.body, M.company).then(function (ok) { if (ok) toast('Mail opened. For the logo under your regards: click in the mail text, press Ctrl+A then Ctrl+V'); });
-          window.open(url, '_blank'); dl(); opened();
+        // v11.95: the text WITH the logo (inside the mail, not a web link) is copied and the new mail opens with an
+        // EMPTY message box — press Ctrl+V there. If copying is not allowed, the plain text goes in as before.
+        var go = function (urlWithText, urlEmpty) { return function () {
+          copyWithLogo(c.body, M.company).then(function (ok) {
+            var u = ok ? urlEmpty : urlWithText;
+            window.open(u, '_blank');
+            if (ok) pasteTip(); else toast('Could not copy the text with the logo — the text is filled in without it.', true);
+            dl(); opened();
+          });
         }; };
         // v11.63: Outlook on the laptop — always offered. The mail file opens in Outlook as a NEW mail (not a received one):
         // To / CC / subject / text / attachments all there and all editable; the text is exactly what was approved.
@@ -339,18 +465,19 @@
           title: 'For Gmail / Outlook in the browser: copies the text with the ' + (M.company || '') + ' logo under the regards — in the mail press Ctrl+A, then Ctrl+V',
           onclick: function () { copyWithLogo(c.body, M.company).then(function (ok) { toast(ok ? 'Copied with the logo — in the mail press Ctrl+A, then Ctrl+V' : 'Could not copy', !ok); }); } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn pri', 'data-qm-gmail': '1', text: 'Open in Gmail',
-          onclick: go('https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject) + '&body=' + enc(c.body)) }));
+          onclick: go('https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject) + '&body=' + enc(c.body),
+                      'https://mail.google.com/mail/?view=cm&fs=1&to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&su=' + enc(c.subject)) }));
         // Outlook: the installed app takes mailto links; the two web Outlooks need different addresses
         // (outlook.office.com only works for work / Microsoft 365 accounts — personal accounts got "HTTP ERROR 500").
-        var q = 'to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&subject=' + enc(c.subject) + '&body=' + enc(c.body);
+        var q0 = 'to=' + enc(to) + (cc ? '&cc=' + enc(cc) : '') + '&subject=' + enc(c.subject), q = q0 + '&body=' + enc(c.body);
         btns.appendChild(el('a', { class: 'qm-btn pri', 'data-qm-mailto': '1', style: 'text-decoration:none', text: c.files.length ? 'Mail app (attachments downloaded)' : 'Outlook / mail app on this computer',
           title: 'Opens the Outlook app (or the mail program set on this computer) with To, subject and text — a link cannot carry files, they are downloaded',
           href: 'mailto:' + c.to.map(enc).join(',') + '?' + (cc ? 'cc=' + enc(cc) + '&' : '') + 'subject=' + enc(c.subject) + '&body=' + enc(c.body),
           onclick: function () { dl(); opened(); } }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-outlook-live': '1', text: 'Outlook.com (web)', title: 'Personal Outlook / Hotmail account in the browser',
-          onclick: go('https://outlook.live.com/mail/0/deeplink/compose?' + q) }));
+          onclick: go('https://outlook.live.com/mail/0/deeplink/compose?' + q, 'https://outlook.live.com/mail/0/deeplink/compose?' + q0) }));
         btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-outlook': '1', text: 'Microsoft 365 Outlook (web)', title: 'Company (work) Outlook account in the browser',
-          onclick: go('https://outlook.office.com/mail/0/deeplink/compose?' + q) }));
+          onclick: go('https://outlook.office.com/mail/0/deeplink/compose?' + q, 'https://outlook.office.com/mail/0/deeplink/compose?' + q0) }));
         if (c.files.length) btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-download': '1', text: '⤓ Attachments only', onclick: dl }));
       }
       if (M.status !== 'SENT') btns.appendChild(el('button', { type: 'button', class: 'qm-btn', 'data-qm-mark-sent': '1', text: '✓ I\'ve sent it', onclick: function (e) {
@@ -374,7 +501,8 @@
     var esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
     var ls = String(text || '').replace(/\r/g, '').split('\n'), at = -1;
     for (var i = ls.length - 1; i >= 0; i--) if (/^\s*(thanks\s*&\s*regards|regards|best regards|with regards)/i.test(ls[i])) { at = i; for (var j = i + 1; j < ls.length && ls[j].trim(); j++) at = j; break; }
-    var logo = '<img src="' + location.origin + '/brand/' + String(co || 'TMS').toLowerCase() + '-logo.png" alt="' + esc(co || '') + '" height="60" style="height:60px;width:auto;display:block;margin-top:6px;border:0">';
+    var lsrc = logoData[String(co || 'TMS').toLowerCase()] || (location.origin + '/brand/' + String(co || 'TMS').toLowerCase() + '-logo.png');
+    var logo = '<img src="' + lsrc + '" alt="' + esc(co || '') + '" height="60" style="height:60px;width:auto;display:block;margin-top:6px;border:0">';
     var out = ls.map(function (l, k) { return esc(l).replace(/ {2,}/g, function (m) { return new Array(m.length).join('&nbsp;') + ' '; }) + '<br>' + (k === at ? logo : ''); }).join('');
     if (at === -1) out += logo;
     return '<div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000">' + out + '</div>';
@@ -389,6 +517,16 @@
       var r = document.createRange(); r.selectNodeContents(box); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
       var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} sel.removeAllRanges(); box.remove(); return ok;
     }
+  }
+  function pasteTip() {
+    document.querySelectorAll('.qm-paste-tip').forEach(function (x) { x.remove(); });
+    var mac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+    var t = el('div', { class: 'qm-paste-tip', role: 'alert', id: 'qm-paste-tip' }, [
+      el('div', {}, ['✅ The mail text ', el('b', { text: 'with the logo' }), ' is copied.']),
+      el('div', {}, ['In the new mail: click in the empty message box and press ', el('b', { text: mac ? '⌘ + V' : 'Ctrl + V' }), ' — then attach the downloaded files and press Send.']),
+      el('button', { type: 'button', text: 'OK', onclick: function () { t.remove(); } })]);
+    document.body.appendChild(t);
+    setTimeout(function () { if (t.isConnected) t.remove(); }, 25000);
   }
   window.openQuoteMail = openMail;
 

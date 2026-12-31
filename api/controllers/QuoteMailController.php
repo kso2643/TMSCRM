@@ -32,12 +32,77 @@ class QuoteMailController
   `reviewNote` VARCHAR(500) NULL, `sentAt` DATETIME NULL, `sendError` VARCHAR(500) NULL, `driver` VARCHAR(8) NULL,
   `createdAt` DATETIME NOT NULL, `updatedAt` DATETIME NOT NULL,
   PRIMARY KEY (`id`), KEY `QuoteMail_q` (`quotationId`), KEY `QuoteMail_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci", 'columns' => ['extraFiles' => 'TEXT NULL']],
+            // v11.95: photos / files the person adds to the mail (besides the quotation PDF and catalogues)
+            'QuoteMailFile' => ['create' => "CREATE TABLE IF NOT EXISTS `QuoteMailFile` (
+  `id` VARCHAR(30) NOT NULL, `quotationId` VARCHAR(30) NOT NULL, `fileName` VARCHAR(255) NOT NULL, `storedName` VARCHAR(120) NOT NULL,
+  `mime` VARCHAR(120) NULL, `size` INT NOT NULL DEFAULT 0, `uploadedById` VARCHAR(30) NULL, `createdAt` DATETIME NOT NULL,
+  PRIMARY KEY (`id`), KEY `QuoteMailFile_q` (`quotationId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"]], 'Quotation e-mails');
         new AppSettingsController();
         new CatalogController();
     }
 
     private static function isApprover(array $a): bool { return in_array($a['role'], self::APPROVERS, true); }
+
+    // ── v11.95: photos / files added to a mail ───────────────────────────
+    private const EXTRA_EXT = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'txt', 'zip', 'dwg', 'dxf', 'step', 'stp', 'igs', 'iges'];
+    private const EXTRA_MAX = 10 * 1024 * 1024;
+    private static function extraPath(string $stored): string { return UPLOADS_PATH . '/quote-mail/' . basename($stored); }
+    private static function extraFiles(array $ids): array
+    {
+        if (!$ids) return [];
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $s = db()->prepare("SELECT id, quotationId, fileName, storedName, mime, size FROM `QuoteMailFile` WHERE id IN ($in)"); $s->execute(array_values($ids));
+        $by = []; foreach ($s->fetchAll() as $r) { $r['size'] = (int) $r['size']; $by[$r['id']] = $r; }
+        return array_values(array_filter(array_map(fn($i) => $by[$i] ?? null, $ids)));
+    }
+    // POST /api/quote-mail/upload  (multipart: quotationId, file — or files[])  → the stored files
+    public function upload(): void
+    {
+        $a = authenticate();
+        $q = self::quotation((string) ($_POST['quotationId'] ?? ''));
+        if (!self::canSee($a, $q)) sendError('Access denied.', 403);
+        $list = [];
+        if (!empty($_FILES['file']) && is_array($_FILES['file']['name'] ?? null) === false) $list[] = $_FILES['file'];
+        if (!empty($_FILES['files']) && is_array($_FILES['files']['name'] ?? null))
+            foreach ($_FILES['files']['name'] as $k => $n) $list[] = ['name' => $n, 'tmp_name' => $_FILES['files']['tmp_name'][$k], 'error' => $_FILES['files']['error'][$k], 'size' => $_FILES['files']['size'][$k], 'type' => $_FILES['files']['type'][$k]];
+        if (!$list) sendError('Choose a photo or file to add.', 400);
+        $dir = UPLOADS_PATH . '/quote-mail';
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        $out = [];
+        foreach ($list as $f) {
+            if (($f['error'] ?? 1) !== UPLOAD_ERR_OK) sendError('The file "' . ($f['name'] ?? '') . '" could not be uploaded (too big for the server?).', 400);
+            $name = trim((string) preg_replace('#[\\\\/:*?"<>|\x00-\x1f]+#u', '_', (string) $f['name'])) ?: 'file';
+            $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            if (!in_array($ext, self::EXTRA_EXT, true)) sendError('"' . $name . '" — this kind of file cannot be attached (photos, PDF, Word, Excel, PowerPoint, drawings, zip are fine).', 400);
+            if ((int) $f['size'] > self::EXTRA_MAX) sendError('"' . $name . '" is bigger than 10 MB.', 400);
+            $id = gen_id(); $stored = $id . '.' . $ext;
+            if (!(@move_uploaded_file($f['tmp_name'], "$dir/$stored") || @rename($f['tmp_name'], "$dir/$stored"))) sendError('Could not save the file on the server.', 500);
+            $mime = function_exists('mime_content_type') ? (mime_content_type("$dir/$stored") ?: null) : null;
+            if ($ext === 'pdf') $mime = 'application/pdf';
+            db()->prepare('INSERT INTO `QuoteMailFile` (id,quotationId,fileName,storedName,mime,size,uploadedById,createdAt) VALUES (?,?,?,?,?,?,?,?)')
+                ->execute([$id, $q['id'], mb_substr($name, 0, 255), $stored, $mime, (int) filesize("$dir/$stored"), $a['id'], now_sql()]);
+            $out[] = ['id' => $id, 'fileName' => $name, 'mime' => $mime, 'size' => (int) filesize("$dir/$stored")];
+        }
+        sendSuccess(['files' => $out], count($out) === 1 ? 'Added ' . $out[0]['fileName'] : 'Added ' . count($out) . ' files', 201);
+    }
+    // GET /api/quote-mail/upload/:id — the file (thumbnail / download)
+    public function uploaded(string $id): void
+    {
+        $a = authenticate();
+        $s = db()->prepare('SELECT * FROM `QuoteMailFile` WHERE id=?'); $s->execute([$id]);
+        $f = $s->fetch();
+        if (!$f) sendError('File not found.', 404);
+        if (!self::canSee($a, self::quotation($f['quotationId']))) sendError('Access denied.', 403);
+        $path = self::extraPath($f['storedName']);
+        if (!is_file($path)) sendError('File missing on the server.', 404);
+        while (ob_get_level()) ob_end_clean();
+        header('Content-Type: ' . ($f['mime'] ?: 'application/octet-stream'));
+        header('Content-Disposition: inline; filename="' . str_replace('"', '', $f['fileName']) . '"');
+        header('Content-Length: ' . filesize($path));
+        readfile($path); exit;
+    }
 
     private static function quotation(string $id): array
     {
@@ -218,8 +283,15 @@ class QuoteMailController
         $kind = strtoupper((string) ($b['kind'] ?? 'QUOTATION'));
         if (!isset(self::KINDS[$kind])) $kind = 'QUOTATION';
         $cats = array_values(array_unique(array_filter(array_map('strval', (array) ($b['catalogueIds'] ?? [])))));
+        // v11.95: added photos / files — only ones uploaded for this quotation
+        $extra = array_values(array_unique(array_filter(array_map('strval', (array) ($b['extraFileIds'] ?? [])))));
+        if ($extra) {
+            $in = implode(',', array_fill(0, count($extra), '?'));
+            $s = db()->prepare("SELECT id FROM `QuoteMailFile` WHERE quotationId=? AND id IN ($in)"); $s->execute(array_merge([$q['id']], $extra));
+            $ok = $s->fetchAll(PDO::FETCH_COLUMN); $extra = array_values(array_filter($extra, fn($x) => in_array($x, $ok, true)));
+        }
         return ['toEmails' => implode(', ', $to), 'ccEmails' => $cc ? implode(', ', $cc) : null, 'subject' => mb_substr($subject, 0, 300), 'body' => $body,
-                'kind' => $kind, 'attachPdf' => array_key_exists('attachPdf', $b) ? (bool_val($b['attachPdf']) ? 1 : 0) : 1, 'catalogueIds' => json_encode($cats)];
+                'kind' => $kind, 'attachPdf' => array_key_exists('attachPdf', $b) ? (bool_val($b['attachPdf']) ? 1 : 0) : 1, 'catalogueIds' => json_encode($cats), 'extraFiles' => json_encode($extra)];
     }
 
     private static function row(string $id): array
@@ -236,6 +308,7 @@ class QuoteMailController
     private static function shape(array $r): array
     {
         $r['catalogueIds'] = json_decode((string) $r['catalogueIds'], true) ?: [];
+        $r['extraFiles'] = self::extraFiles(json_decode((string) ($r['extraFiles'] ?? ''), true) ?: []);
         $r['attachPdf'] = (bool) $r['attachPdf'];
         $r['customer'] = $r['toName'] ?: $r['companyName'];
         $r['kindLabel'] = self::KINDS[$r['kind']] ?? $r['kind'];
@@ -268,10 +341,10 @@ class QuoteMailController
         if (!self::canSee($a, $q)) sendError('Access denied.', 403);
         $d = self::read($b, $q);
         $id = gen_id();
-        db()->prepare('INSERT INTO `QuoteMail` (id,quotationId,kind,company,toEmails,ccEmails,subject,body,attachPdf,catalogueIds,status,requestedById,createdAt,updatedAt)
-            VALUES (?,?,?,?,?,?,?,?,?,?,\'PENDING\',?,?,?)')
+        db()->prepare('INSERT INTO `QuoteMail` (id,quotationId,kind,company,toEmails,ccEmails,subject,body,attachPdf,catalogueIds,extraFiles,status,requestedById,createdAt,updatedAt)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,\'PENDING\',?,?,?)')
             ->execute([$id, $q['id'], $d['kind'], in_array($q['company'], ['TMS', 'APJ'], true) ? $q['company'] : 'TMS', $d['toEmails'], $d['ccEmails'], $d['subject'], $d['body'],
-                $d['attachPdf'], $d['catalogueIds'], $a['id'], now_sql(), now_sql()]);
+                $d['attachPdf'], $d['catalogueIds'], $d['extraFiles'], $a['id'], now_sql(), now_sql()]);
         log_activity($a['id'], 'QUOTE_MAIL_REQUESTED', 'Quotation', $q['id'], ['mailId' => $id, 'kind' => $d['kind']]);
         if (self::isApprover($a) && bool_val($b['sendNow'] ?? false)) { $this->doApprove($a, $id); return; }
         self::notify(self::approverIds(), $a['id'], '✉ Approve ' . strtolower(self::KINDS[$d['kind']]) . ' mail — ' . $q['quotationNumber'],
@@ -308,8 +381,8 @@ class QuoteMailController
         $d = self::read(request_body() + ['kind' => $m['kind']], $q);
         $st = self::isApprover($a) ? $m['status'] : 'PENDING'; // a rejected mail edited by the requester goes back for approval
         if ($st === 'REJECTED' || $st === 'FAILED') $st = $st === 'FAILED' ? 'FAILED' : 'PENDING';
-        db()->prepare('UPDATE `QuoteMail` SET kind=?,toEmails=?,ccEmails=?,subject=?,body=?,attachPdf=?,catalogueIds=?,status=?,updatedAt=? WHERE id=?')
-            ->execute([$d['kind'], $d['toEmails'], $d['ccEmails'], $d['subject'], $d['body'], $d['attachPdf'], $d['catalogueIds'], $st, now_sql(), $id]);
+        db()->prepare('UPDATE `QuoteMail` SET kind=?,toEmails=?,ccEmails=?,subject=?,body=?,attachPdf=?,catalogueIds=?,extraFiles=?,status=?,updatedAt=? WHERE id=?')
+            ->execute([$d['kind'], $d['toEmails'], $d['ccEmails'], $d['subject'], $d['body'], $d['attachPdf'], $d['catalogueIds'], $d['extraFiles'], $st, now_sql(), $id]);
         if ($m['status'] === 'REJECTED' && $st === 'PENDING') self::notify(self::approverIds(), $a['id'], '✉ Mail corrected — approve ' . $m['quotationNumber'], 'The rejected mail was changed and sent again for approval.', '/quotations/#mail-approvals');
         sendSuccess(['mail' => self::row($id)], 'Saved');
     }
@@ -323,8 +396,8 @@ class QuoteMailController
         if (!empty($b['subject']) || !empty($b['body']) || !empty($b['to'])) { // approver edited before approving
             $m = self::row($id);
             $d = self::read($b + ['kind' => $m['kind']], self::quotation($m['quotationId']));
-            db()->prepare('UPDATE `QuoteMail` SET toEmails=?,ccEmails=?,subject=?,body=?,attachPdf=?,catalogueIds=?,updatedAt=? WHERE id=? AND status<>\'SENT\'')
-                ->execute([$d['toEmails'], $d['ccEmails'], $d['subject'], $d['body'], $d['attachPdf'], $d['catalogueIds'], now_sql(), $id]);
+            db()->prepare('UPDATE `QuoteMail` SET toEmails=?,ccEmails=?,subject=?,body=?,attachPdf=?,catalogueIds=?,extraFiles=?,updatedAt=? WHERE id=? AND status<>\'SENT\'')
+                ->execute([$d['toEmails'], $d['ccEmails'], $d['subject'], $d['body'], $d['attachPdf'], $d['catalogueIds'], $d['extraFiles'], now_sql(), $id]);
         }
         $this->doApprove($a, $id);
     }
@@ -353,6 +426,13 @@ class QuoteMailController
                 $att[] = [$name, $ext === 'pdf' ? 'application/pdf' : (mime_content_type($path) ?: 'application/octet-stream'), $withFiles ? file_get_contents($path) : '', (int) filesize($path)];
                 $catNames[] = $name;
             }
+        }
+        foreach ($m['extraFiles'] ?? [] as $f) {   // v11.95: photos / files added to the mail
+            $path = self::extraPath($f['storedName']);
+            if (!is_file($path)) sendError('The added file "' . $f['fileName'] . '" is missing on the server — remove it and add it again.', 400);
+            $size += filesize($path);
+            if ($size > self::MAX_ATTACH) sendError('The attachments are bigger than 20 MB — remove some files or catalogues.', 400);
+            $att[] = [$f['fileName'], $f['mime'] ?: 'application/octet-stream', $withFiles ? file_get_contents($path) : '', (int) filesize($path)];
         }
         $catLine = '';
         if ($catNames) $catLine .= "\nAlso attached: " . implode(', ', $catNames) . '.';

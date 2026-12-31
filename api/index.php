@@ -1130,6 +1130,8 @@ try {
         $ctrl = new QuoteMailController();
         match (true) {
             $method === 'GET'  && $c1 === 'draft'                       => $ctrl->draft(),
+            $method === 'POST' && $c1 === 'upload' && $c2 === ''        => $ctrl->upload(),
+            $method === 'GET'  && $c1 === 'upload' && $c2 !== ''        => $ctrl->uploaded($c2),
             $method === 'GET'  && $c1 === 'templates'                   => $ctrl->getTemplates(),
             $method === 'PUT'  && $c1 === 'templates'                   => $ctrl->saveTemplate(),
             $method === 'GET'  && $c1 === ''                            => $ctrl->index(),
