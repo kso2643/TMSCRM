@@ -111,12 +111,18 @@ class MeetingController
         foreach ($m as $x) { $w = trim($x[1] !== '' ? $x[1] : ($x[2] ?? '')); if ($w !== '' && !in_array(mb_strtolower($w), $words, true)) $words[] = mb_strtolower($w); }
         $words = array_slice($words, 0, 10);
         if (!$words) return ['', []];
-        $hay = "LOWER(CONCAT_WS(' ', c.companyName, c.contactPerson, c.contactNumber, c.email, c.location, c.address, c.industryType,"
-             . " m.notes, m.summary, m.actionItems, m.customerRequirements, m.competitorInfo, m.opportunities, m.trialFeedback,"
-             . " m.meetingType, REPLACE(m.status,'_',' '), m.jointOthers, m.trialStatus, m.quotationStatus,"
-             . " (SELECT su.name FROM `User` su WHERE su.id=m.userId), (SELECT sa.name FROM `User` sa WHERE sa.id=m.assignedToId)))";
+        // each column on its own (no CONCAT across tables: tables made at different times can have different
+        // collations, and mixing them makes MySQL refuse the query); LOWER() so capitals never matter
+        $cols = ['c.companyName', 'c.contactPerson', 'c.contactNumber', 'c.email', 'c.location', 'c.address', 'c.industryType',
+                 'm.notes', 'm.summary', 'm.actionItems', 'm.customerRequirements', 'm.competitorInfo', 'm.opportunities', 'm.trialFeedback',
+                 'm.meetingType', "REPLACE(m.status,'_',' ')", 'm.jointOthers', 'm.trialStatus', 'm.quotationStatus',
+                 '(SELECT su.name FROM `User` su WHERE su.id=m.userId)', '(SELECT sa.name FROM `User` sa WHERE sa.id=m.assignedToId)'];
         $parts = []; $params = [];
-        foreach ($words as $w) { $parts[] = "$hay LIKE ?"; $params[] = '%' . addcslashes($w, '%_\\') . '%'; }
+        foreach ($words as $w) {
+            $like = '%' . addcslashes($w, '%_\\') . '%';
+            $parts[] = '(' . implode(' OR ', array_map(fn($c) => "LOWER($c) LIKE ?", $cols)) . ')';
+            foreach ($cols as $_) $params[] = $like;
+        }
         return ['(' . implode(' AND ', $parts) . ')', $params];
     }
 
@@ -174,7 +180,8 @@ class MeetingController
         $counts = class_exists('MeetingAttachmentController') ? MeetingAttachmentController::counts(array_column($items, 'id')) : [];
         foreach ($items as &$it) $it['attachmentCounts'] = $counts[$it['id']] ?? new stdClass();
         unset($it);
-        sendPaginated($items, $total, $page, $limit, 'Meetings fetched');
+        // the page checks for "all-words" to know this server has the new search
+        sendPaginated($items, $total, $page, $limit, trim((string) qp('search')) !== '' ? 'Meetings fetched · all-words search' : 'Meetings fetched');
     }
 
     // GET /api/meetings/today-followups

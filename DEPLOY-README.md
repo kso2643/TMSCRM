@@ -1,3 +1,25 @@
+# Update 20261231e — Meetings search: finds codes like VNMG160404 (fix)
+
+## Why "VNMG160404" showed nothing
+- The search page talks to the **API on the server**. The new "all the words" search lives in the API (`api/controllers/MeetingController.php`).
+- If only the `crm` folder was uploaded, the server still used the **old search**. The old search looked only at the customer name and contact person, so a product code written in the summary was never found.
+- **To fix it: upload the `api` folder too.** At minimum, upload `api/controllers/MeetingController.php`.
+
+## What changed in this update
+- **Safer search on every MySQL server.** Each field is now checked on its own. Some servers refuse a combined check when their tables were created with different text settings (collations), and this avoids that.
+- **Part of a code is enough.** `VNMG160404` finds summaries containing `VNMG160404MT-XC615`.
+- **The page tells you when the server is not updated.** If the server still has the old search, a yellow note appears: "The server still has the old search… upload the api folder".
+- **Both tab numbers follow the search.** All Meetings and Follow-ups each show how many results match. Before, Follow-ups kept showing the full number (e.g. 314).
+- **Clearer empty message.** When nothing matches a search, the page says every word must be in the meeting, and suggests trying fewer words or part of a code.
+
+## Files
+- `api/controllers/MeetingController.php` — **must be uploaded**
+- `crm/meetings/index.html`
+- All pages are re-stamped `?v=20261231e`.
+
+## Deploy
+Upload **both** `api` and `crm`. Then search `VNMG160404` on Meetings & follow-ups: the insert-trial meetings should appear, with no yellow note.
+
 # Update 20261231d — Meetings & follow-ups: search by all the words
 
 ## What changed (plain English)
